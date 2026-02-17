@@ -5,6 +5,26 @@ import { apiClient } from '../api/client';
 import { StatusBadge } from './StatusBadge';
 import { RiskBadge } from './RiskBadge';
 import { AgentWorkflowViewer } from './AgentWorkflowViewer';
+import { ComplianceActionPanel } from './ComplianceActionPanel';
+
+const SEVERITY_STYLES: Record<string, string> = {
+  critical: 'bg-red-100 text-red-700 border-red-200',
+  high:     'bg-orange-100 text-orange-700 border-orange-200',
+  medium:   'bg-yellow-100 text-yellow-700 border-yellow-200',
+  low:      'bg-green-100 text-green-700 border-green-200',
+};
+
+// Normalize severity which may arrive as a string OR a number (0.0–1.0)
+function normalizeSeverity(raw: string | number | undefined): string {
+  if (raw === undefined || raw === null) return 'low';
+  if (typeof raw === 'number') {
+    if (raw >= 0.9) return 'critical';
+    if (raw >= 0.7) return 'high';
+    if (raw >= 0.4) return 'medium';
+    return 'low';
+  }
+  return String(raw).toLowerCase();
+}
 
 export function InvestigationDetail() {
   const { id } = useParams<{ id: string }>();
@@ -133,18 +153,31 @@ export function InvestigationDetail() {
         <div className="bg-white shadow-sm rounded-lg overflow-hidden">
           <div className="px-6 py-4 border-b border-gray-200">
             <h2 className="text-lg font-medium text-gray-900">
-              Suspicious Patterns ({investigation.suspicious_patterns.length})
+              Suspicious Patterns
+              <span className="ml-2 text-sm font-normal text-gray-500">
+                ({investigation.suspicious_patterns.length})
+              </span>
             </h2>
           </div>
           <div className="px-6 py-4">
             <ul className="space-y-3">
-              {investigation.suspicious_patterns.map((pattern, index) => (
-                <li key={index} className="border-l-4 border-orange-400 pl-4 py-2">
-                  <div className="font-medium text-gray-900">{pattern.pattern_type}</div>
-                  <div className="text-sm text-gray-600 mt-1">{pattern.description}</div>
-                  <div className="text-xs text-gray-500 mt-1">Severity: {pattern.severity}</div>
-                </li>
-              ))}
+              {investigation.suspicious_patterns.map((pattern, index) => {
+                const sev = normalizeSeverity(pattern.severity as any);
+                const sevStyle = SEVERITY_STYLES[sev] ?? SEVERITY_STYLES.low;
+                return (
+                  <li key={index} className="flex items-start gap-3 border border-gray-100 rounded-lg px-4 py-3">
+                    <span className={`mt-0.5 px-2 py-0.5 text-xs font-semibold rounded-full border uppercase ${sevStyle} flex-shrink-0`}>
+                      {sev}
+                    </span>
+                    <div>
+                      <div className="text-sm font-semibold text-gray-800">
+                        {(pattern.pattern_type ?? '').replace(/_/g, ' ')}
+                      </div>
+                      <div className="text-sm text-gray-600 mt-0.5">{pattern.description}</div>
+                    </div>
+                  </li>
+                );
+              })}
             </ul>
           </div>
         </div>
@@ -155,21 +188,37 @@ export function InvestigationDetail() {
         <div className="bg-white shadow-sm rounded-lg overflow-hidden">
           <div className="px-6 py-4 border-b border-gray-200">
             <h2 className="text-lg font-medium text-gray-900">
-              Policy Violations ({investigation.policy_violations.length})
+              Policy Violations
+              <span className="ml-2 text-sm font-normal text-gray-500">
+                ({investigation.policy_violations.length})
+              </span>
             </h2>
           </div>
           <div className="px-6 py-4">
-            <ul className="space-y-4">
-              {investigation.policy_violations.map((violation, index) => (
-                <li key={index} className="border-l-4 border-red-400 pl-4 py-2">
-                  <div className="font-medium text-gray-900">{violation.violation_type}</div>
-                  <div className="text-sm text-gray-600 mt-1">{violation.description}</div>
-                  <div className="text-xs text-gray-500 mt-2">
-                    <span className="font-medium">Citation:</span> {violation.policy_citation}
-                  </div>
-                  <div className="text-xs text-gray-500 mt-1">Severity: {violation.severity}</div>
-                </li>
-              ))}
+            <ul className="space-y-3">
+              {investigation.policy_violations.map((violation, index) => {
+                const sev = normalizeSeverity(violation.severity as any);
+                const sevStyle = SEVERITY_STYLES[sev] ?? SEVERITY_STYLES.low;
+                return (
+                  <li key={index} className="border border-gray-100 rounded-lg px-4 py-3 space-y-1.5">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <span className={`px-2 py-0.5 text-xs font-semibold rounded-full border uppercase ${sevStyle}`}>
+                        {sev}
+                      </span>
+                      <span className="text-sm font-semibold text-gray-800">{violation.violation_type}</span>
+                    </div>
+                    {violation.description && (
+                      <p className="text-sm text-gray-600">{violation.description}</p>
+                    )}
+                    {violation.policy_citation && (
+                      <p className="text-xs text-gray-400 italic">
+                        <span className="font-medium text-gray-500 not-italic">Citation: </span>
+                        {violation.policy_citation}
+                      </p>
+                    )}
+                  </li>
+                );
+              })}
             </ul>
           </div>
         </div>
@@ -210,6 +259,14 @@ export function InvestigationDetail() {
             )}
           </div>
         </div>
+      )}
+
+      {/* Compliance Action Panel — shown only when investigation is completed */}
+      {investigation.status === 'completed' && (
+        <ComplianceActionPanel
+          investigationId={investigation.investigation_id}
+          existingAction={(investigation as any).compliance_action ?? null}
+        />
       )}
 
       {/* Error Message */}

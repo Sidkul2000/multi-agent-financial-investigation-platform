@@ -76,7 +76,14 @@ class RiskAgent(BaseAgent):
                 "risk_breakdown": risk_output.risk_breakdown,
             }
 
-            new_state = self._update_state_with_execution(state, updates)
+            new_state = self._update_state_with_execution(
+                state, updates,
+                summary=(
+                    f"Risk: {risk_output.risk_level.upper()} ({risk_output.overall_risk_score:.2f}) | "
+                    f"Confidence: {risk_output.confidence:.0%} | "
+                    f"{risk_output.rationale[:100]}"
+                ),
+            )
 
             # Add risk factors to accumulator
             for factor in risk_output.risk_factors:
@@ -133,8 +140,8 @@ class RiskAgent(BaseAgent):
             ))
 
         # Factor 3: Account risk profile
-        account_profile = state.get("account_profile", {})
-        account = account_profile.get("account", {})
+        account_profile = state.get("account_profile") or {}
+        account = account_profile.get("account", {}) or {}
         risk_profile = account.get("risk_profile", "low")
 
         risk_profile_map = {"low": 0.2, "medium": 0.5, "high": 0.8}
@@ -147,7 +154,7 @@ class RiskAgent(BaseAgent):
         ))
 
         # Factor 4: Fraud history
-        transaction_analysis = state.get("transaction_analysis", {})
+        transaction_analysis = state.get("transaction_analysis") or {}
         fraud_count = transaction_analysis.get("fraud_count", 0)
         total_txs = transaction_analysis.get("total_transactions", 1)
         fraud_rate = fraud_count / total_txs if total_txs > 0 else 0

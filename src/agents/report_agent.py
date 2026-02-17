@@ -110,7 +110,14 @@ class ReportAgent(BaseAgent):
                 "completed_at": datetime.utcnow().isoformat(),
             }
 
-            new_state = self._update_state_with_execution(state, updates)
+            new_state = self._update_state_with_execution(
+                state, updates,
+                summary=(
+                    f"Report complete — Risk: {risk_assessment.risk_level.upper()} ({risk_assessment.overall_risk_score:.2f}) | "
+                    f"Guardrails: {'PASSED' if quality_metrics.guardrail_passed else 'FLAGGED'} | "
+                    f"{len(report_output.recommendations)} recommendation(s) generated"
+                ),
+            )
 
             # Add recommendations and next steps to accumulators
             for rec in report_output.recommendations:

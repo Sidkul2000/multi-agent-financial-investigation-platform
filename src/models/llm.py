@@ -11,8 +11,17 @@ Set LLM_PROVIDER in .env to switch providers.
 
 import logging
 import re
+import site
+import sys
 import time
 from typing import Any
+
+# Ensure user site-packages is in sys.path.
+# This matters for uvicorn reload workers which may not inherit the user site-packages
+# path when packages were installed with `pip install --user`.
+_user_site = site.getusersitepackages()
+if _user_site and _user_site not in sys.path:
+    sys.path.insert(0, _user_site)
 
 from langchain_core.language_models import BaseChatModel
 from langchain_core.messages import BaseMessage

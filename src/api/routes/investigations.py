@@ -56,6 +56,17 @@ class InvestigationListResponse(BaseModel):
     page_size: int = Field(..., description="Page size")
 
 
+class ComplianceActionRequest(BaseModel):
+    """Request to record a compliance decision on an investigation."""
+
+    action_type: str = Field(
+        ...,
+        description="One of: file_sar, freeze_account, close_no_action, escalate, request_info",
+    )
+    notes: str = Field(default="", description="Officer notes")
+    officer_name: str = Field(default="", description="Name of officer recording the decision")
+
+
 class InvestigationDetailResponse(InvestigationResponse):
     """Detailed investigation response."""
 
@@ -67,6 +78,7 @@ class InvestigationDetailResponse(InvestigationResponse):
     confidence_score: Optional[float] = None
     final_report: Optional[Dict] = None
     error_message: Optional[str] = None
+    compliance_action: Optional[Dict] = None
     # Agent execution details for workflow viewer
     agent_history: Optional[List[Dict]] = None
     llm_calls: Optional[List[Dict]] = None
@@ -315,3 +327,55 @@ async def delete_investigation(investigation_id: str):
     del _investigations_store[investigation_id]
 
     logger.info(f"[API] Deleted investigation: {investigation_id}")
+
+
+@router.post("/investigations/{investigation_id}/actions", response_model=InvestigationDetailResponse)
+async def record_compliance_action(
+    investigation_id: str,
+    request: ComplianceActionRequest,
+) -> InvestigationDetailResponse:
+    """
+    Record a compliance officer decision on a completed investigation.
+
+    Stores the action (file SAR, freeze account, close case, etc.) as part of
+    the investigation audit trail.
+
+    Args:
+        investigation_id: Investigation ID
+        request: Compliance action details
+
+    Returns:
+        Updated investigation with action recorded
+
+    Raises:
+        HTTPException: If investigation not found or not completed
+    """
+    if investigation_id not in _investigations_store:
+        raise HTTPException(status_code=404, detail=f"Investigation {investigation_id} not found")
+
+    investigation = _investigations_store[investigation_id]
+
+    valid_actions = {"file_sar", "freeze_account", "close_no_action", "escalate", "request_info"}
+    if request.action_type not in valid_actions:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Invalid action_type. Must be one of: {sorted(valid_actions)}",
+        )
+
+    # Record the compliance action
+    action_record = {
+        "action_type": request.action_type,
+        "notes": request.notes,
+        "officer_name": request.officer_name,
+        "recorded_at": datetime.utcnow().isoformat(),
+    }
+
+    investigation["compliance_action"] = action_record
+    investigation["updated_at"] = datetime.utcnow().isoformat()
+
+    logger.info(
+        f"[API] Compliance action recorded: {investigation_id}, "
+        f"action={request.action_type}, officer={request.officer_name}"
+    )
+
+    return InvestigationDetailResponse(**investigation)

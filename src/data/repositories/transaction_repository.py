@@ -102,43 +102,60 @@ class TransactionRepository:
         )
 
     def find_by_merchant_category(
-        self, merchant_category: str, limit: int = 100
+        self,
+        merchant_category: str,
+        account_id: Optional[str] = None,
+        days: int = 90,
+        limit: int = 100,
     ) -> List[Transaction]:
         """
         Find transactions by merchant category.
 
         Args:
             merchant_category: Merchant category
+            account_id: Optional account ID filter
+            days: Number of days to look back
             limit: Maximum number of results
 
         Returns:
             List of transactions
         """
-        return (
+        cutoff_date = datetime.utcnow() - timedelta(days=days)
+        query = (
             self.db.query(Transaction)
             .filter(Transaction.merchant_category == merchant_category)
-            .order_by(desc(Transaction.timestamp))
-            .limit(limit)
-            .all()
+            .filter(Transaction.timestamp >= cutoff_date)
         )
+        if account_id:
+            query = query.filter(Transaction.account_id == account_id)
+        return query.order_by(desc(Transaction.timestamp)).limit(limit).all()
 
-    def find_fraud_transactions(self, limit: int = 100) -> List[Transaction]:
+    def find_fraud_transactions(
+        self,
+        account_id: Optional[str] = None,
+        days: int = 90,
+        limit: int = 100,
+    ) -> List[Transaction]:
         """
         Find transactions marked as fraud.
 
         Args:
+            account_id: Optional account ID filter
+            days: Number of days to look back
             limit: Maximum number of results
 
         Returns:
             List of fraud transactions
         """
-        return (
+        cutoff_date = datetime.utcnow() - timedelta(days=days)
+        query = (
             self.db.query(Transaction)
             .filter(Transaction.is_fraud == True)
-            .order_by(desc(Transaction.timestamp))
-            .limit(limit)
-            .all()
+            .filter(Transaction.timestamp >= cutoff_date)
         )
+        if account_id:
+            query = query.filter(Transaction.account_id == account_id)
+        return query.order_by(desc(Transaction.timestamp)).limit(limit).all()
 
     def get_account_statistics(self, account_id: str, days: int = 90) -> dict:
         """

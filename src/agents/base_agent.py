@@ -78,7 +78,7 @@ class BaseAgent(ABC):
         self,
         state: InvestigationState,
         action: str,
-        details: Optional[Dict[str, Any]] = None,
+        details=None,
     ) -> Dict[str, Any]:
         """
         Log agent execution for audit trail.
@@ -105,6 +105,7 @@ class BaseAgent(ABC):
         self,
         state: InvestigationState,
         updates: Dict[str, Any],
+        summary: str = "",
     ) -> InvestigationState:
         """
         Update state with execution metadata.
@@ -112,15 +113,16 @@ class BaseAgent(ABC):
         Args:
             state: Current state
             updates: State updates
+            summary: Human-readable one-line summary of what the agent produced
 
         Returns:
             Updated state
         """
-        # Add agent execution log
+        # Add agent execution log with meaningful summary
         execution_log = self._log_execution(
             state,
             action="execute",
-            details={"updates": list(updates.keys())},
+            details=summary if summary else f"Updated: {', '.join(updates.keys())}",
         )
 
         # Merge updates with state

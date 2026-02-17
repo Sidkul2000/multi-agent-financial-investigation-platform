@@ -4,9 +4,21 @@ Simple API startup script with error handling.
 This script validates the environment and starts the FastAPI server.
 """
 
+import os
+import site
 import sys
 import logging
 from pathlib import Path
+
+# Ensure user site-packages (e.g. AppData/Roaming/Python/...) is on PYTHONPATH
+# so that uvicorn reload worker processes can find pip --user-installed packages.
+_user_site = site.getusersitepackages()
+if _user_site:
+    current = os.environ.get("PYTHONPATH", "")
+    if _user_site not in current:
+        os.environ["PYTHONPATH"] = f"{_user_site}{os.pathsep}{current}".strip(os.pathsep)
+    if _user_site not in sys.path:
+        sys.path.insert(0, _user_site)
 
 # Setup basic logging
 logging.basicConfig(level=logging.INFO, format="%(levelname)s: %(message)s")

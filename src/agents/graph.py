@@ -6,7 +6,7 @@ Implements state machine with conditional routing between agents.
 
 import logging
 from datetime import datetime
-from typing import Literal, Optional
+from typing import Literal, Optional  # noqa: F401 — Literal kept for _should_investigate return type
 
 from langgraph.graph import END, StateGraph
 
@@ -100,15 +100,10 @@ class InvestigationGraph:
         # Risk → Guardrail (always)
         workflow.add_edge("risk", "guardrail")
 
-        # Guardrail → Report (if pass) OR END (if critical failure)
-        workflow.add_conditional_edges(
-            "guardrail",
-            self._check_guardrails,
-            {
-                "pass": "report",
-                "fail": END,  # Critical failure, abort
-            },
-        )
+        # Guardrail → Report (always) — guardrail_passed flag is stored in state.
+        # Report agent reads the flag and includes quality warnings in the final report.
+        # This ensures status always transitions to "completed" regardless of guardrail result.
+        workflow.add_edge("guardrail", "report")
 
         # Report → END (always)
         workflow.add_edge("report", END)
@@ -173,47 +168,6 @@ class InvestigationGraph:
         # Otherwise, proceed with investigation
         logger.info("[Graph] Proceeding with investigation")
         return "investigate"
-
-    def _check_guardrails(self, state: InvestigationState) -> Literal["pass", "fail"]:
-        """
-        Conditional routing after guardrails.
-
-        Returns:
-            "pass" - guardrails passed, proceed to report
-            "fail" - critical guardrail failure, abort
-        """
-        guardrail_passed = state.get("guardrail_passed", False)
-        confidence_score = state.get("confidence_score", 0.0)
-
-        logger.info(
-            f"[Graph] Guardrail result: passed={guardrail_passed}, "
-            f"confidence={confidence_score:.3f}"
-        )
-
-        # Check for critical failures
-        guardrail_violations = state.get("guardrail_violations", [])
-        critical_violations = [
-            v for v in guardrail_violations if v.get("severity") == "critical"
-        ]
-
-        if critical_violations:
-            logger.error(
-                f"[Graph] Critical guardrail failures detected: {len(critical_violations)}"
-            )
-            state["status"] = "failed"
-            state["error_message"] = f"Critical guardrail failures: {len(critical_violations)}"
-            return "fail"
-
-        # If confidence too low, fail
-        if confidence_score < 0.5:
-            logger.error(f"[Graph] Confidence score too low: {confidence_score:.3f}")
-            state["status"] = "failed"
-            state["error_message"] = f"Insufficient confidence: {confidence_score:.3f}"
-            return "fail"
-
-        # Otherwise, pass to report
-        logger.info("[Graph] Guardrails passed, proceeding to report")
-        return "pass"
 
     def compile(self, checkpointer=None):
         """

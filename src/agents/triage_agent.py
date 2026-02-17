@@ -115,7 +115,16 @@ class TriageAgent(BaseAgent):
                 },
             }
 
-            new_state = self._update_state_with_execution(state, updates)
+            new_state = self._update_state_with_execution(
+                state, updates,
+                summary=(
+                    f"Decision: {updates['triage_decision'].upper()} | "
+                    f"Priority: {updates['triage_priority'].upper()} | "
+                    f"Type: {triage_result.investigation_type} | "
+                    f"Confidence: {triage_result.confidence:.0%} | "
+                    f"{triage_result.reasons[0] if triage_result.reasons else ''}"
+                ),
+            )
             new_state["evidence"].append(evidence)
 
             logger.info(

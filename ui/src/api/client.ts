@@ -45,6 +45,12 @@ export interface InvestigationDetail extends Investigation {
     conclusion: string;
   };
   error_message?: string;
+  compliance_action?: {
+    action_type: string;
+    notes: string;
+    officer_name: string;
+    recorded_at: string;
+  } | null;
   // Agent execution details for workflow viewer
   agent_history?: Array<{
     agent: string;
@@ -73,6 +79,12 @@ export interface CreateInvestigationRequest {
   transaction_ids: string[];
   trigger_reason: string;
   investigation_type?: string;
+}
+
+export interface ComplianceActionRequest {
+  action_type: 'file_sar' | 'freeze_account' | 'close_no_action' | 'escalate' | 'request_info';
+  notes?: string;
+  officer_name: string;
 }
 
 export interface InvestigationListResponse {
@@ -141,6 +153,20 @@ export class APIClient {
   async getInvestigationTrace(investigationId: string): Promise<any> {
     const response = await this.client.get(
       `/api/v1/investigations/${investigationId}/trace`
+    );
+    return response.data;
+  }
+
+  /**
+   * Record a compliance action for a completed investigation.
+   */
+  async recordComplianceAction(
+    investigationId: string,
+    request: ComplianceActionRequest
+  ): Promise<InvestigationDetail> {
+    const response = await this.client.post<InvestigationDetail>(
+      `/api/v1/investigations/${investigationId}/actions`,
+      request
     );
     return response.data;
   }

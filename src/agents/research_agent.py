@@ -102,18 +102,48 @@ class ResearchAgent(BaseAgent):
                 },
             }
 
-            new_state = self._update_state_with_execution(state, updates)
+            # Deduplicate suspicious patterns from both heuristic and LLM sources
+            # Use pattern_type as key; keep highest severity per type, cap at 5
+            all_patterns = patterns + research_result.suspicious_patterns
+            seen: dict = {}
+            for p in all_patterns:
+                key = p.get("pattern_type", "unknown")
+                existing_sev = seen[key].get("severity", 0) if key in seen else -1
+                new_sev = p.get("severity", 0)
+                # Normalize severity: string "high"/"medium" → float comparison
+                if isinstance(existing_sev, str):
+                    existing_sev = {"low": 0.25, "medium": 0.5, "high": 0.75, "critical": 1.0}.get(existing_sev, 0)
+                if isinstance(new_sev, str):
+                    new_sev = {"low": 0.25, "medium": 0.5, "high": 0.75, "critical": 1.0}.get(new_sev, 0)
+                if key not in seen or new_sev > existing_sev:
+                    seen[key] = p
+            deduped_patterns = sorted(seen.values(), key=lambda x: (
+                {"low": 0.25, "medium": 0.5, "high": 0.75, "critical": 1.0}.get(str(x.get("severity", 0)), 0)
+                if isinstance(x.get("severity"), str) else float(x.get("severity", 0))
+            ), reverse=True)[:5]
 
-            # Add suspicious patterns to accumulator
-            new_state["suspicious_patterns"].extend(research_result.suspicious_patterns)
+            new_state = self._update_state_with_execution(
+                state, updates,
+                summary=(
+                    f"Evidence collected: {len(deduped_patterns)} patterns, "
+                    f"{transaction_analysis.get('total_transactions', 0)} transactions, "
+                    f"{transaction_analysis.get('fraud_count', 0)} flagged as fraud"
+                ),
+            )
 
-            # Add evidence to accumulator
-            for pattern in patterns:
+            # Add deduplicated suspicious patterns to accumulator
+            new_state["suspicious_patterns"].extend(deduped_patterns)
+
+            # Add evidence to accumulator (use deduped patterns as evidence items)
+            _sev_map = {"low": 0.25, "medium": 0.5, "high": 0.75, "critical": 1.0}
+            for pattern in deduped_patterns:
+                raw_sev = pattern.get("severity", 0.5)
+                sev_score = _sev_map.get(str(raw_sev), raw_sev) if isinstance(raw_sev, str) else float(raw_sev)
                 evidence = Evidence(
                     source=self.name,
                     content=pattern,
                     timestamp=datetime.utcnow().isoformat(),
-                    relevance_score=pattern.get("severity", 0.5),
+                    relevance_score=min(max(sev_score, 0.0), 1.0),
                 )
                 new_state["evidence"].append(evidence.model_dump())
 

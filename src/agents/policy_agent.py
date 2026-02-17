@@ -86,11 +86,25 @@ class PolicyAgent(BaseAgent):
             policy_output = self._analyze_compliance(state, policy_results)
 
             # Step 4: Update state
-            new_state = self._update_state_with_execution(state, {})
+            new_state = self._update_state_with_execution(
+                state, {},
+                summary=f"Compliance: {policy_output.violations_found} violation(s) found, status={policy_output.compliance_status}",
+            )
 
-            # Add violations to accumulator
+            # Add violations to accumulator — normalize to UI schema, deduplicate by (policy_name, section)
+            seen_violations = set()
             for violation in policy_output.violations:
-                new_state["policy_violations"].append(violation.model_dump())
+                key = (violation.policy_name, violation.section)
+                if key in seen_violations:
+                    continue
+                seen_violations.add(key)
+                new_state["policy_violations"].append({
+                    "violation_type": f"{violation.policy_name} \u2014 {violation.section}",
+                    "description": violation.violation_description,
+                    "severity": violation.severity,
+                    "policy_citation": violation.citation,
+                    "confidence": violation.confidence,
+                })
 
             # Add citations to accumulator
             for result in policy_results[:10]:  # Top 10 citations
@@ -162,7 +176,7 @@ class PolicyAgent(BaseAgent):
                 queries.append("high-risk account monitoring requirements")
 
         # Query based on account risk
-        risk_profile = state.get("account_profile", {}).get("account", {}).get("risk_profile")
+        risk_profile = (state.get("account_profile") or {}).get("account", {}).get("risk_profile")
         if risk_profile == "high":
             queries.append("high-risk customer enhanced due diligence requirements")
 

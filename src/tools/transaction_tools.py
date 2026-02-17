@@ -12,7 +12,11 @@ from pydantic import BaseModel, Field
 
 from src.data.database import SessionLocal
 from src.data.repositories import TransactionRepository
-from src.data.mock_data import get_mock_transaction, get_mock_transactions_for_account
+from src.data.mock_data import (
+    get_mock_transaction,
+    get_mock_transactions_for_account,
+    list_mock_transactions,
+)
 
 from .base import BaseTool, ToolResult
 from .registry import register_tool
@@ -181,28 +185,51 @@ class GetFraudTransactionsTool(BaseTool):
         limit: int = 50,
     ) -> ToolResult:
         """Execute the tool."""
-        db = SessionLocal()
+        # Try database first
         try:
-            repo = TransactionRepository(db)
-            transactions = repo.find_fraud_transactions(
-                account_id=account_id,
-                days=days,
-                limit=limit,
-            )
+            db = SessionLocal()
+            try:
+                repo = TransactionRepository(db)
+                transactions = repo.find_fraud_transactions(
+                    account_id=account_id,
+                    days=days,
+                    limit=limit,
+                )
+                if transactions:
+                    return ToolResult(
+                        success=True,
+                        result=[tx.to_dict() for tx in transactions],
+                        metadata={
+                            "account_id": account_id,
+                            "days": days,
+                            "count": len(transactions),
+                            "fraud_count": len(transactions),
+                            "source": "database",
+                        },
+                    )
+            finally:
+                db.close()
+        except Exception as e:
+            logger.warning(f"Database not available, using mock data: {e}")
 
-            return ToolResult(
-                success=True,
-                result=[tx.to_dict() for tx in transactions],
-                metadata={
-                    "account_id": account_id,
-                    "days": days,
-                    "count": len(transactions),
-                    "fraud_count": len(transactions),
-                },
-            )
-
-        finally:
-            db.close()
+        # Fallback to mock data
+        all_txs = (
+            get_mock_transactions_for_account(account_id)
+            if account_id
+            else list_mock_transactions()
+        )
+        fraud_txs = [tx for tx in all_txs if tx.get("is_fraud", False)][:limit]
+        return ToolResult(
+            success=True,
+            result=fraud_txs,
+            metadata={
+                "account_id": account_id,
+                "days": days,
+                "count": len(fraud_txs),
+                "fraud_count": len(fraud_txs),
+                "source": "mock",
+            },
+        )
 
 
 @register_tool
@@ -222,29 +249,55 @@ class GetMerchantTransactionsTool(BaseTool):
         limit: int = 100,
     ) -> ToolResult:
         """Execute the tool."""
-        db = SessionLocal()
+        # Try database first
         try:
-            repo = TransactionRepository(db)
-            transactions = repo.find_by_merchant_category(
-                merchant_category=merchant_category,
-                account_id=account_id,
-                days=days,
-                limit=limit,
-            )
+            db = SessionLocal()
+            try:
+                repo = TransactionRepository(db)
+                transactions = repo.find_by_merchant_category(
+                    merchant_category=merchant_category,
+                    account_id=account_id,
+                    days=days,
+                    limit=limit,
+                )
+                if transactions:
+                    return ToolResult(
+                        success=True,
+                        result=[tx.to_dict() for tx in transactions],
+                        metadata={
+                            "merchant_category": merchant_category,
+                            "account_id": account_id,
+                            "days": days,
+                            "count": len(transactions),
+                            "source": "database",
+                        },
+                    )
+            finally:
+                db.close()
+        except Exception as e:
+            logger.warning(f"Database not available, using mock data: {e}")
 
-            return ToolResult(
-                success=True,
-                result=[tx.to_dict() for tx in transactions],
-                metadata={
-                    "merchant_category": merchant_category,
-                    "account_id": account_id,
-                    "days": days,
-                    "count": len(transactions),
-                },
-            )
-
-        finally:
-            db.close()
+        # Fallback to mock data
+        all_txs = (
+            get_mock_transactions_for_account(account_id)
+            if account_id
+            else list_mock_transactions()
+        )
+        filtered = [
+            tx for tx in all_txs
+            if tx.get("merchant_category", "").lower() == merchant_category.lower()
+        ][:limit]
+        return ToolResult(
+            success=True,
+            result=filtered,
+            metadata={
+                "merchant_category": merchant_category,
+                "account_id": account_id,
+                "days": days,
+                "count": len(filtered),
+                "source": "mock",
+            },
+        )
 
 
 @register_tool
@@ -258,19 +311,41 @@ class GetAccountStatisticsTool(BaseTool):
 
     def _execute(self, account_id: str, days: int = 90) -> ToolResult:
         """Execute the tool."""
-        db = SessionLocal()
+        # Try database first
         try:
-            repo = TransactionRepository(db)
-            stats = repo.get_account_statistics(account_id=account_id, days=days)
+            db = SessionLocal()
+            try:
+                repo = TransactionRepository(db)
+                stats = repo.get_account_statistics(account_id=account_id, days=days)
+                return ToolResult(
+                    success=True,
+                    result=stats,
+                    metadata={"account_id": account_id, "days": days, "source": "database"},
+                )
+            finally:
+                db.close()
+        except Exception as e:
+            logger.warning(f"Database not available, using mock data: {e}")
 
-            return ToolResult(
-                success=True,
-                result=stats,
-                metadata={
-                    "account_id": account_id,
-                    "days": days,
-                },
-            )
-
-        finally:
-            db.close()
+        # Fallback: compute stats from mock transactions
+        import math
+        txs = get_mock_transactions_for_account(account_id)
+        amounts = [float(tx.get("amount", 0)) for tx in txs if tx.get("amount") is not None]
+        count = len(amounts)
+        if count == 0:
+            stats = {"count": 0, "average": 0.0, "min": 0.0, "max": 0.0, "std_dev": 0.0}
+        else:
+            avg = sum(amounts) / count
+            variance = sum((x - avg) ** 2 for x in amounts) / count if count > 1 else 0.0
+            stats = {
+                "count": count,
+                "average": round(avg, 2),
+                "min": round(min(amounts), 2),
+                "max": round(max(amounts), 2),
+                "std_dev": round(math.sqrt(variance), 2),
+            }
+        return ToolResult(
+            success=True,
+            result=stats,
+            metadata={"account_id": account_id, "days": days, "source": "mock"},
+        )

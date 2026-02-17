@@ -21,7 +21,17 @@
       "Bash(docker-compose restart:*)",
       "Bash(docker-compose stop:*)",
       "Bash(docker stop:*)",
-      "Bash(dir:*)"
+      "Bash(dir:*)",
+      "Bash(python -m site:*)",
+      "Bash(cmd /c \"dir /b /s C:\\\\Users\\\\sidku\\\\Documents\\\\GitHub\\\\multi-agent-financial-investigation-platform\\\\*.pyvenv.cfg 2>nul\")",
+      "Bash(cmd /c \"dir /b /s C:\\\\Users\\\\sidku\\\\Documents\\\\GitHub\\\\multi-agent-financial-investigation-platform\\\\pyvenv.cfg 2>nul\")",
+      "Bash(cmd /c \"dir /b C:\\\\Users\\\\sidku\\\\Documents\\\\GitHub\\\\multi-agent-financial-investigation-platform\")",
+      "Bash(python -m pip install:*)",
+      "Bash(poetry env info:*)",
+      "Bash(powershell -Command:*)",
+      "Bash(\"C:/Users/sidku/AppData/Local/pypoetry/Cache/virtualenvs/multi-agent-financial-investigation-qJkpbs6w-py3.12/Scripts/python.exe\" -c:*)",
+      "Bash(\"C:/Users/sidku/AppData/Local/pypoetry/Cache/virtualenvs/multi-agent-financial-investigation-qJkpbs6w-py3.12/Scripts/pip.exe\" install langchain-groq aiosqlite)",
+      "Bash(\"C:/Users/sidku/AppData/Local/pypoetry/Cache/virtualenvs/multi-agent-financial-investigation-qJkpbs6w-py3.12/Scripts/python.exe\":*)"
     ]
   }
 }
