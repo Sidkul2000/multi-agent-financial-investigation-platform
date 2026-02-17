@@ -151,15 +151,17 @@ class TransactionRepository:
         Returns:
             Dictionary with statistics (average, count, std_dev, etc.)
         """
+        import math
+
         cutoff_date = datetime.utcnow() - timedelta(days=days)
 
+        # Fetch count/avg/min/max via SQL (all databases support these)
         stats = (
             self.db.query(
                 func.count(Transaction.id).label("count"),
                 func.avg(Transaction.amount).label("average"),
                 func.min(Transaction.amount).label("min"),
                 func.max(Transaction.amount).label("max"),
-                func.stddev(Transaction.amount).label("std_dev"),
             )
             .filter(
                 and_(
@@ -170,12 +172,32 @@ class TransactionRepository:
             .first()
         )
 
+        count = stats.count or 0
+        average = float(stats.average) if stats.average else 0.0
+
+        # Compute std_dev in Python (SQLite has no stddev function)
+        std_dev = 0.0
+        if count > 1:
+            amounts = [
+                float(tx.amount)
+                for tx in self.db.query(Transaction.amount)
+                .filter(
+                    and_(
+                        Transaction.account_id == account_id,
+                        Transaction.timestamp >= cutoff_date,
+                    )
+                )
+                .all()
+            ]
+            variance = sum((x - average) ** 2 for x in amounts) / (len(amounts) - 1)
+            std_dev = math.sqrt(variance)
+
         return {
-            "count": stats.count or 0,
-            "average": float(stats.average) if stats.average else 0.0,
+            "count": count,
+            "average": average,
             "min": float(stats.min) if stats.min else 0.0,
             "max": float(stats.max) if stats.max else 0.0,
-            "std_dev": float(stats.std_dev) if stats.std_dev else 0.0,
+            "std_dev": std_dev,
         }
 
     def create(self, transaction: Transaction) -> Transaction:

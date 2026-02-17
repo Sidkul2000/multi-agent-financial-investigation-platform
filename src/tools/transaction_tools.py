@@ -4,6 +4,7 @@ Transaction query and analysis tools.
 Tools for retrieving and analyzing transaction data.
 """
 
+import logging
 from datetime import datetime, timedelta
 from typing import List, Optional
 
@@ -11,9 +12,12 @@ from pydantic import BaseModel, Field
 
 from src.data.database import SessionLocal
 from src.data.repositories import TransactionRepository
+from src.data.mock_data import get_mock_transaction, get_mock_transactions_for_account
 
 from .base import BaseTool, ToolResult
 from .registry import register_tool
+
+logger = logging.getLogger(__name__)
 
 
 # Pydantic schemas for tool arguments
@@ -65,25 +69,37 @@ class GetTransactionTool(BaseTool):
 
     def _execute(self, transaction_id: str) -> ToolResult:
         """Execute the tool."""
-        db = SessionLocal()
+        # Try database first
         try:
-            repo = TransactionRepository(db)
-            transaction = repo.find_by_id(transaction_id)
+            db = SessionLocal()
+            try:
+                repo = TransactionRepository(db)
+                transaction = repo.find_by_id(transaction_id)
 
-            if not transaction:
-                return ToolResult(
-                    success=False,
-                    error=f"Transaction {transaction_id} not found",
-                )
+                if transaction:
+                    return ToolResult(
+                        success=True,
+                        result=transaction.to_dict(),
+                        metadata={"transaction_id": transaction_id, "source": "database"},
+                    )
+            finally:
+                db.close()
+        except Exception as e:
+            logger.warning(f"Database not available, using mock data: {e}")
 
+        # Fallback to mock data
+        mock_transaction = get_mock_transaction(transaction_id)
+        if mock_transaction:
             return ToolResult(
                 success=True,
-                result=transaction.to_dict(),
-                metadata={"transaction_id": transaction_id},
+                result=mock_transaction,
+                metadata={"transaction_id": transaction_id, "source": "mock"},
             )
 
-        finally:
-            db.close()
+        return ToolResult(
+            success=False,
+            error=f"Transaction {transaction_id} not found in database or mock data",
+        )
 
 
 @register_tool
@@ -97,27 +113,56 @@ class GetAccountTransactionsTool(BaseTool):
 
     def _execute(self, account_id: str, days: int = 90, limit: int = 100) -> ToolResult:
         """Execute the tool."""
-        db = SessionLocal()
+        # Try database first
         try:
-            repo = TransactionRepository(db)
-            transactions = repo.find_recent_by_account(
-                account_id=account_id,
-                days=days,
-                limit=limit,
-            )
+            db = SessionLocal()
+            try:
+                repo = TransactionRepository(db)
+                transactions = repo.find_recent_by_account(
+                    account_id=account_id,
+                    days=days,
+                    limit=limit,
+                )
 
+                if transactions:
+                    return ToolResult(
+                        success=True,
+                        result=[tx.to_dict() for tx in transactions],
+                        metadata={
+                            "account_id": account_id,
+                            "days": days,
+                            "count": len(transactions),
+                            "source": "database",
+                        },
+                    )
+            finally:
+                db.close()
+        except Exception as e:
+            logger.warning(f"Database not available, using mock data: {e}")
+
+        # Fallback to mock data
+        mock_transactions = get_mock_transactions_for_account(account_id)
+        if mock_transactions:
             return ToolResult(
                 success=True,
-                result=[tx.to_dict() for tx in transactions],
+                result=mock_transactions,
                 metadata={
                     "account_id": account_id,
-                    "days": days,
-                    "count": len(transactions),
+                    "count": len(mock_transactions),
+                    "source": "mock",
                 },
             )
 
-        finally:
-            db.close()
+        return ToolResult(
+            success=True,
+            result=[],
+            metadata={
+                "account_id": account_id,
+                "count": 0,
+                "source": "mock",
+                "note": "No transactions found for this account",
+            },
+        )
 
 
 @register_tool

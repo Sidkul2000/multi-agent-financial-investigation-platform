@@ -17,7 +17,11 @@
       "Bash(python -c:*)",
       "Bash(ls -la \"C:\\\\Users\\\\sidku\\\\Documents\\\\GitHub\\\\multi-agent-financial-investigation-platform\\\\src\"\" | grep -E \"config)",
       "Bash(__ \")",
-      "Bash(test:*)"
+      "Bash(test:*)",
+      "Bash(docker-compose restart:*)",
+      "Bash(docker-compose stop:*)",
+      "Bash(docker stop:*)",
+      "Bash(dir:*)"
     ]
   }
 }

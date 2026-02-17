@@ -9,9 +9,8 @@ from abc import ABC, abstractmethod
 from datetime import datetime
 from typing import Any, Dict, List, Optional
 
-from langchain_google_genai import ChatGoogleGenerativeAI
-
 from src.config import settings
+from src.models.llm import create_llm
 from src.tools import ToolExecutor
 
 from .state import InvestigationState
@@ -24,7 +23,8 @@ class BaseAgent(ABC):
     Base class for all investigation agents.
 
     Provides:
-    - LLM integration (Google Gemini)
+    - LLM integration (Gemini / OpenAI / Groq — set via LLM_PROVIDER env var)
+    - Automatic retry with exponential backoff on rate-limit errors
     - Tool execution
     - State updates
     - Logging and telemetry
@@ -50,12 +50,9 @@ class BaseAgent(ABC):
         self.description = description
         self.temperature = temperature
 
-        # Initialize LLM
-        self.llm = ChatGoogleGenerativeAI(
-            model="gemini-1.5-flash",
-            google_api_key=settings.google_api_key,
-            temperature=temperature,
-        )
+        # Initialize LLM via provider factory (supports Gemini, OpenAI, Groq)
+        self.llm = create_llm(temperature=temperature)
+        logger.info(f"Agent '{name}' using LLM: provider={settings.llm_provider}, model={settings.llm_model}")
 
         # Initialize tool executor
         self.tool_executor = ToolExecutor(tools=tools or [])

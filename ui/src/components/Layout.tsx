@@ -74,9 +74,9 @@ export function Layout({ children }: LayoutProps) {
                 📚 API Docs
               </a>
               <span className="text-gray-300">•</span>
-              <span className="text-sm text-gray-500">
+              {/* <span className="text-sm text-gray-500">
                 Powered by <span className="font-semibold text-indigo-600">Claude Sonnet 4.5</span>
-              </span>
+              </span> */}
             </div>
           </div>
         </div>

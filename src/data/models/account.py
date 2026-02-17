@@ -3,8 +3,7 @@
 from datetime import datetime
 from decimal import Decimal
 
-from sqlalchemy import CheckConstraint, Column, DateTime, Integer, Numeric, String
-from sqlalchemy.dialects.postgresql import JSONB
+from sqlalchemy import JSON, CheckConstraint, Column, DateTime, Integer, Numeric, String
 
 from src.data.database import Base
 
@@ -29,13 +28,11 @@ class Account(Base):
 
     # Account metadata
     account_age_days = Column(Integer, default=0, nullable=False)
-    account_metadata = Column(JSONB, default={}, nullable=False)
+    account_metadata = Column(JSON, default={}, nullable=False)
 
     # Timestamps
-    created_at = Column(DateTime(timezone=True), default=datetime.utcnow, nullable=False)
-    updated_at = Column(
-        DateTime(timezone=True), default=datetime.utcnow, onupdate=datetime.utcnow, nullable=False
-    )
+    created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
+    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow, nullable=False)
 
     # Constraints
     __table_args__ = (
@@ -51,6 +48,7 @@ class Account(Base):
         """Convert to dictionary for JSON serialization."""
         return {
             "id": self.id,
+            "account_id": self.id,
             "name": self.name,
             "account_type": self.account_type,
             "balance": float(self.balance) if self.balance else 0.0,

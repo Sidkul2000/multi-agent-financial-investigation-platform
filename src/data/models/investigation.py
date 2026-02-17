@@ -2,8 +2,7 @@
 
 from datetime import datetime
 
-from sqlalchemy import CheckConstraint, Column, DateTime, Float, Index, Integer, String, Text
-from sqlalchemy.dialects.postgresql import JSONB
+from sqlalchemy import JSON, CheckConstraint, Column, DateTime, Float, Index, Integer, String, Text
 
 from src.data.database import Base
 
@@ -23,20 +22,20 @@ class Investigation(Base):
 
     # Input data
     account_id = Column(String(255), nullable=False, index=True)
-    transaction_ids = Column(JSONB, nullable=False)
+    transaction_ids = Column(JSON, nullable=False)
 
-    # Agent outputs (JSONB for structured data)
-    triage_output = Column(JSONB, nullable=True)
-    evidence = Column(JSONB, default=[], nullable=False)
-    policy_violations = Column(JSONB, default=[], nullable=False)
+    # Agent outputs (JSON for structured data)
+    triage_output = Column(JSON, nullable=True)
+    evidence = Column(JSON, default=[], nullable=False)
+    policy_violations = Column(JSON, default=[], nullable=False)
     risk_score = Column(Float, nullable=True, index=True)
-    guardrail_result = Column(JSONB, nullable=True)
-    final_report = Column(JSONB, nullable=True)
+    guardrail_result = Column(JSON, nullable=True)
+    final_report = Column(JSON, nullable=True)
 
     # Execution metadata
-    agent_history = Column(JSONB, default=[], nullable=False)
-    tool_calls = Column(JSONB, default=[], nullable=False)
-    llm_calls = Column(JSONB, default=[], nullable=False)
+    agent_history = Column(JSON, default=[], nullable=False)
+    tool_calls = Column(JSON, default=[], nullable=False)
+    llm_calls = Column(JSON, default=[], nullable=False)
     total_tokens = Column(Integer, nullable=True)
     total_cost = Column(Float, nullable=True)
 
@@ -46,23 +45,15 @@ class Investigation(Base):
     retry_count = Column(Integer, default=0, nullable=False)
 
     # Timestamps
-    created_at = Column(DateTime(timezone=True), default=datetime.utcnow, nullable=False, index=True)
-    updated_at = Column(
-        DateTime(timezone=True), default=datetime.utcnow, onupdate=datetime.utcnow, nullable=False
-    )
-    started_at = Column(DateTime(timezone=True), nullable=True)
-    completed_at = Column(DateTime(timezone=True), nullable=True, index=True)
+    created_at = Column(DateTime, default=datetime.utcnow, nullable=False, index=True)
+    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow, nullable=False)
+    started_at = Column(DateTime, nullable=True)
+    completed_at = Column(DateTime, nullable=True, index=True)
 
-    # Indexes for performance
+    # Indexes (SQLite-compatible)
     __table_args__ = (
-        # Composite indexes
         Index("idx_inv_account_status", "account_id", "status"),
         Index("idx_inv_risk_created", "risk_score", "created_at"),
-        # GIN indexes for JSONB columns (fast containment queries)
-        Index("idx_inv_transaction_ids", "transaction_ids", postgresql_using="gin"),
-        Index("idx_inv_evidence", "evidence", postgresql_using="gin"),
-        Index("idx_inv_policy_violations", "policy_violations", postgresql_using="gin"),
-        # Check constraint for status
         CheckConstraint(
             "status IN ('pending', 'in_progress', 'completed', 'failed')",
             name="investigations_status_check",

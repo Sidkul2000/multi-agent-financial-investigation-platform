@@ -4,15 +4,19 @@ Account query and analysis tools.
 Tools for retrieving and analyzing account data.
 """
 
+import logging
 from typing import Optional
 
 from pydantic import BaseModel, Field
 
 from src.data.database import SessionLocal
 from src.data.repositories import AccountRepository
+from src.data.mock_data import get_mock_account, list_mock_accounts
 
 from .base import BaseTool, ToolResult
 from .registry import register_tool
+
+logger = logging.getLogger(__name__)
 
 
 # Pydantic schemas
@@ -46,25 +50,37 @@ class GetAccountTool(BaseTool):
 
     def _execute(self, account_id: str) -> ToolResult:
         """Execute the tool."""
-        db = SessionLocal()
+        # Try database first
         try:
-            repo = AccountRepository(db)
-            account = repo.find_by_id(account_id)
+            db = SessionLocal()
+            try:
+                repo = AccountRepository(db)
+                account = repo.find_by_id(account_id)
 
-            if not account:
-                return ToolResult(
-                    success=False,
-                    error=f"Account {account_id} not found",
-                )
+                if account:
+                    return ToolResult(
+                        success=True,
+                        result=account.to_dict(),
+                        metadata={"account_id": account_id, "source": "database"},
+                    )
+            finally:
+                db.close()
+        except Exception as e:
+            logger.warning(f"Database not available, using mock data: {e}")
 
+        # Fallback to mock data
+        mock_account = get_mock_account(account_id)
+        if mock_account:
             return ToolResult(
                 success=True,
-                result=account.to_dict(),
-                metadata={"account_id": account_id},
+                result=mock_account,
+                metadata={"account_id": account_id, "source": "mock"},
             )
 
-        finally:
-            db.close()
+        return ToolResult(
+            success=False,
+            error=f"Account {account_id} not found in database or mock data",
+        )
 
 
 @register_tool
@@ -78,22 +94,26 @@ class GetHighRiskAccountsTool(BaseTool):
 
     def _execute(self, limit: int = 50) -> ToolResult:
         """Execute the tool."""
-        db = SessionLocal()
         try:
-            repo = AccountRepository(db)
-            accounts = repo.find_high_risk(limit=limit)
-
+            db = SessionLocal()
+            try:
+                repo = AccountRepository(db)
+                accounts = repo.find_high_risk(limit=limit)
+                return ToolResult(
+                    success=True,
+                    result=[acc.to_dict() for acc in accounts],
+                    metadata={"count": len(accounts), "risk_profile": "high"},
+                )
+            finally:
+                db.close()
+        except Exception as e:
+            logger.warning(f"Database not available, using mock data: {e}")
+            mock = [a for a in list_mock_accounts() if a.get("risk_profile") in ("high", "critical")]
             return ToolResult(
                 success=True,
-                result=[acc.to_dict() for acc in accounts],
-                metadata={
-                    "count": len(accounts),
-                    "risk_profile": "high",
-                },
+                result=mock[:limit],
+                metadata={"count": len(mock), "risk_profile": "high", "source": "mock"},
             )
-
-        finally:
-            db.close()
 
 
 @register_tool
@@ -115,22 +135,23 @@ class GetAccountsByRiskProfileTool(BaseTool):
                 error=f"Invalid risk_profile. Must be one of: {valid_profiles}",
             )
 
-        db = SessionLocal()
         try:
-            repo = AccountRepository(db)
-            accounts = repo.find_by_risk_profile(
-                risk_profile=risk_profile,
-                limit=limit,
-            )
-
+            db = SessionLocal()
+            try:
+                repo = AccountRepository(db)
+                accounts = repo.find_by_risk_profile(risk_profile=risk_profile, limit=limit)
+                return ToolResult(
+                    success=True,
+                    result=[acc.to_dict() for acc in accounts],
+                    metadata={"risk_profile": risk_profile, "count": len(accounts)},
+                )
+            finally:
+                db.close()
+        except Exception as e:
+            logger.warning(f"Database not available, using mock data: {e}")
+            mock = [a for a in list_mock_accounts() if a.get("risk_profile") == risk_profile]
             return ToolResult(
                 success=True,
-                result=[acc.to_dict() for acc in accounts],
-                metadata={
-                    "risk_profile": risk_profile,
-                    "count": len(accounts),
-                },
+                result=mock[:limit],
+                metadata={"risk_profile": risk_profile, "count": len(mock), "source": "mock"},
             )
-
-        finally:
-            db.close()

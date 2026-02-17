@@ -3,8 +3,7 @@
 from datetime import datetime
 from decimal import Decimal
 
-from sqlalchemy import Boolean, Column, DateTime, Index, Numeric, String
-from sqlalchemy.dialects.postgresql import JSONB
+from sqlalchemy import JSON, Boolean, Column, DateTime, Index, Numeric, String
 
 from src.data.database import Base
 
@@ -27,19 +26,17 @@ class Transaction(Base):
     merchant = Column(String(500), nullable=False)
     merchant_category = Column(String(100), index=True)
     category = Column(String(100), nullable=False)
-    timestamp = Column(DateTime(timezone=True), nullable=False, index=True)
+    timestamp = Column(DateTime, nullable=False, index=True)
 
     # Fraud detection
     is_fraud = Column(Boolean, default=False, index=True)
 
-    # Metadata (flexible JSONB for additional data)
-    transaction_metadata = Column(JSONB, default={}, nullable=False)
+    # Metadata (flexible JSON for additional data)
+    transaction_metadata = Column(JSON, default={}, nullable=False)
 
     # Timestamps
-    created_at = Column(DateTime(timezone=True), default=datetime.utcnow, nullable=False)
-    updated_at = Column(
-        DateTime(timezone=True), default=datetime.utcnow, onupdate=datetime.utcnow, nullable=False
-    )
+    created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
+    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow, nullable=False)
 
     # Indexes
     __table_args__ = (

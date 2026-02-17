@@ -23,9 +23,28 @@ class Settings(BaseSettings):
     )
 
     # =========================================================================
-    # Google Gemini Configuration
+    # LLM Provider Configuration
+    # Supported providers: gemini | openai | groq
     # =========================================================================
-    google_api_key: str = Field(..., description="Google Gemini API key")
+    llm_provider: str = Field(
+        default="gemini",
+        description="LLM provider: gemini, openai, or groq",
+    )
+    llm_model: str = Field(
+        default="gemini-2.0-flash",
+        description=(
+            "Model name for the chosen provider. "
+            "gemini: gemini-2.0-flash / gemini-2.0-flash-lite / gemini-1.5-flash-8b | "
+            "openai: gpt-4o-mini / gpt-4o | "
+            "groq:  llama-3.3-70b-versatile / mixtral-8x7b-32768"
+        ),
+    )
+    llm_max_retries: int = Field(
+        default=3,
+        ge=0,
+        le=10,
+        description="Max retries for rate-limit / transient LLM errors",
+    )
     llm_temperature_decision: float = Field(
         default=0.0, ge=0.0, le=1.0, description="Temperature for decision-making agents"
     )
@@ -33,11 +52,26 @@ class Settings(BaseSettings):
         default=0.3, ge=0.0, le=1.0, description="Temperature for explanation generation"
     )
 
+    # Google Gemini
+    google_api_key: str = Field(default="", description="Google Gemini API key")
+
+    # OpenAI (cheapest: gpt-4o-mini ~$0.15/1M tokens)
+    openai_api_key: str = Field(default="", description="OpenAI API key")
+
+    # Groq (free tier, very fast - llama-3.3-70b-versatile)
+    groq_api_key: str = Field(default="", description="Groq API key")
+
     # =========================================================================
     # Database Configuration
     # =========================================================================
+    # Primary DB URL - defaults to SQLite (no Docker needed)
+    database_url: str = Field(
+        default="sqlite:///./data/investigations.db",
+        description="Database URL. Use sqlite:///./data/investigations.db for local dev.",
+    )
+
     postgres_host: str = Field(default="localhost")
-    postgres_port: int = Field(default=5432, ge=1, le=65535)
+    postgres_port: int = Field(default=5434, ge=1, le=65535)
     postgres_user: str = Field(default="investigator")
     postgres_password: str = Field(default="secure_password_change_in_production")
     postgres_db: str = Field(default="investigations")
@@ -215,19 +249,27 @@ class Settings(BaseSettings):
     # Validators
     # =========================================================================
 
-    @field_validator("google_api_key")
-    @classmethod
-    def validate_google_api_key(cls, v: str) -> str:
-        """Validate Google API key is provided."""
-        if not v or v == "your_gemini_api_key_here":
+    def model_post_init_validate(self) -> None:
+        """Validate that the API key for the active provider is set."""
+        provider = self.llm_provider.lower()
+        if provider == "gemini" and not self.google_api_key:
             raise ValueError(
-                "GOOGLE_API_KEY must be set. "
-                "Get your API key from https://makersuite.google.com/app/apikey"
+                "GOOGLE_API_KEY must be set when LLM_PROVIDER=gemini. "
+                "Get your key at https://makersuite.google.com/app/apikey"
             )
-        return v
+        if provider == "openai" and not self.openai_api_key:
+            raise ValueError(
+                "OPENAI_API_KEY must be set when LLM_PROVIDER=openai. "
+                "Get your key at https://platform.openai.com/api-keys"
+            )
+        if provider == "groq" and not self.groq_api_key:
+            raise ValueError(
+                "GROQ_API_KEY must be set when LLM_PROVIDER=groq. "
+                "Get your free key at https://console.groq.com"
+            )
 
     def model_post_init(self, __context) -> None:
-        """Create directories after initialization."""
+        """Create directories and validate provider config after initialization."""
         # Create data directories if they don't exist
         self.data_dir.mkdir(parents=True, exist_ok=True)
         self.raw_data_dir.mkdir(parents=True, exist_ok=True)
@@ -235,6 +277,7 @@ class Settings(BaseSettings):
         self.policies_dir.mkdir(parents=True, exist_ok=True)
         self.indices_dir.mkdir(parents=True, exist_ok=True)
         self.traces_dir.mkdir(parents=True, exist_ok=True)
+        self.model_post_init_validate()
 
 
 @lru_cache

@@ -1,19 +1,32 @@
 """
-Database connection management and session handling.
+Database connection management.
 
-Provides both sync and async database sessions for SQLAlchemy.
+Supports both SQLite (default, no Docker) and PostgreSQL (production).
+Configured via DATABASE_URL in .env:
+  - SQLite:     sqlite:///./data/investigations.db
+  - PostgreSQL: postgresql://user:pass@localhost:5434/investigations
 """
 
+import logging
 from contextlib import asynccontextmanager, contextmanager
 from typing import AsyncGenerator, Generator
 
 from sqlalchemy import create_engine, event, text
-from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 from sqlalchemy.ext.declarative import declarative_base
 from sqlalchemy.orm import Session, sessionmaker
-from sqlalchemy.pool import Pool
 
+logger = logging.getLogger(__name__)
+
+# ============================================================================
+# Load Settings
+# ============================================================================
 from src.config import settings
+
+DATABASE_URL = settings.database_url
+IS_SQLITE = DATABASE_URL.startswith("sqlite")
+
+logger.info(f"[DB] Using database: {'SQLite' if IS_SQLITE else 'PostgreSQL'}")
+logger.info(f"[DB] URL: {DATABASE_URL}")
 
 # ============================================================================
 # Base Model
@@ -21,15 +34,34 @@ from src.config import settings
 Base = declarative_base()
 
 # ============================================================================
-# Synchronous Database Engine
+# Engine Configuration
 # ============================================================================
-engine = create_engine(
-    settings.postgres_uri,
-    pool_size=settings.postgres_pool_size,
-    max_overflow=settings.postgres_max_overflow,
-    pool_pre_ping=True,  # Verify connections before using
-    echo=settings.enable_sql_echo,  # Log SQL statements if enabled
-)
+if IS_SQLITE:
+    # SQLite: single thread check disabled so FastAPI background tasks work
+    engine = create_engine(
+        DATABASE_URL,
+        connect_args={"check_same_thread": False},
+        echo=settings.enable_sql_echo,
+    )
+
+    @event.listens_for(engine, "connect")
+    def set_sqlite_pragmas(dbapi_conn, connection_record):
+        """Enable WAL mode for better concurrency in SQLite."""
+        cursor = dbapi_conn.cursor()
+        cursor.execute("PRAGMA journal_mode=WAL")
+        cursor.execute("PRAGMA synchronous=NORMAL")
+        cursor.execute("PRAGMA foreign_keys=ON")
+        cursor.close()
+
+else:
+    # PostgreSQL
+    engine = create_engine(
+        DATABASE_URL,
+        pool_size=settings.postgres_pool_size,
+        max_overflow=settings.postgres_max_overflow,
+        pool_pre_ping=True,
+        echo=settings.enable_sql_echo,
+    )
 
 # Synchronous session factory
 SessionLocal = sessionmaker(
@@ -39,101 +71,53 @@ SessionLocal = sessionmaker(
 )
 
 # ============================================================================
-# Asynchronous Database Engine
+# Async Engine (SQLite uses aiosqlite, PostgreSQL uses asyncpg)
 # ============================================================================
-async_engine = create_async_engine(
-    settings.async_postgres_uri,
-    pool_size=settings.postgres_pool_size,
-    max_overflow=settings.postgres_max_overflow,
-    pool_pre_ping=True,
-    echo=settings.enable_sql_echo,
-)
+try:
+    from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 
-# Asynchronous session factory
-AsyncSessionLocal = async_sessionmaker(
-    async_engine,
-    class_=AsyncSession,
-    expire_on_commit=False,
-)
+    if IS_SQLITE:
+        async_db_url = DATABASE_URL.replace("sqlite:///", "sqlite+aiosqlite:///")
+    else:
+        async_db_url = DATABASE_URL.replace("postgresql://", "postgresql+asyncpg://")
 
-
-# ============================================================================
-# Connection Pool Events
-# ============================================================================
-@event.listens_for(Pool, "connect")
-def set_sqlite_pragma(dbapi_conn, connection_record):
-    """Set SQLite pragmas (if using SQLite for testing)."""
-    # This is only for SQLite - PostgreSQL doesn't need this
-    pass
-
-
-@event.listens_for(Pool, "checkout")
-def receive_checkout(dbapi_conn, connection_record, connection_proxy):
-    """Log connection checkouts in debug mode."""
-    if settings.debug:
-        print(f"Connection checked out from pool: {id(dbapi_conn)}")
+    async_engine = create_async_engine(async_db_url, echo=settings.enable_sql_echo)
+    AsyncSessionLocal = async_sessionmaker(
+        async_engine,
+        class_=AsyncSession,
+        expire_on_commit=False,
+    )
+    ASYNC_AVAILABLE = True
+except Exception as e:
+    logger.warning(f"[DB] Async database not available: {e}")
+    ASYNC_AVAILABLE = False
+    async_engine = None
+    AsyncSessionLocal = None
 
 
 # ============================================================================
 # Database Initialization
 # ============================================================================
 def init_db() -> None:
-    """
-    Initialize database schema.
-
-    Creates all tables defined in models.
-    Only use in development - use Alembic migrations in production.
-    """
+    """Create all tables. Safe to call multiple times."""
     Base.metadata.create_all(bind=engine)
+    logger.info("[DB] Tables created/verified")
 
 
 async def init_async_db() -> None:
-    """
-    Initialize database schema (async version).
-
-    Creates all tables defined in models.
-    Only use in development - use Alembic migrations in production.
-    """
+    """Create all tables (async version)."""
+    if not ASYNC_AVAILABLE or async_engine is None:
+        return
     async with async_engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
 
 
-def drop_db() -> None:
-    """
-    Drop all database tables.
-
-    WARNING: This will delete all data!
-    Only use in development/testing.
-    """
-    Base.metadata.drop_all(bind=engine)
-
-
-async def drop_async_db() -> None:
-    """
-    Drop all database tables (async version).
-
-    WARNING: This will delete all data!
-    Only use in development/testing.
-    """
-    async with async_engine.begin() as conn:
-        await conn.run_sync(Base.metadata.drop_all)
-
-
 # ============================================================================
-# Synchronous Session Context Manager
+# Session Context Managers
 # ============================================================================
 @contextmanager
 def get_db() -> Generator[Session, None, None]:
-    """
-    Get database session (synchronous).
-
-    Usage:
-        with get_db() as db:
-            result = db.query(Investigation).all()
-
-    Yields:
-        Database session
-    """
+    """Synchronous database session context manager."""
     db = SessionLocal()
     try:
         yield db
@@ -145,21 +129,11 @@ def get_db() -> Generator[Session, None, None]:
         db.close()
 
 
-# ============================================================================
-# Asynchronous Session Context Manager
-# ============================================================================
 @asynccontextmanager
-async def get_async_db() -> AsyncGenerator[AsyncSession, None]:
-    """
-    Get database session (asynchronous).
-
-    Usage:
-        async with get_async_db() as db:
-            result = await db.execute(select(Investigation))
-
-    Yields:
-        Async database session
-    """
+async def get_async_db() -> AsyncGenerator:
+    """Async database session context manager."""
+    if not ASYNC_AVAILABLE or AsyncSessionLocal is None:
+        raise RuntimeError("Async database not available")
     async with AsyncSessionLocal() as session:
         try:
             yield session
@@ -172,20 +146,10 @@ async def get_async_db() -> AsyncGenerator[AsyncSession, None]:
 
 
 # ============================================================================
-# FastAPI Dependency (Synchronous)
+# FastAPI Dependencies
 # ============================================================================
 def get_db_session() -> Generator[Session, None, None]:
-    """
-    FastAPI dependency for database sessions.
-
-    Usage in FastAPI:
-        @app.get("/investigations")
-        def list_investigations(db: Session = Depends(get_db_session)):
-            return db.query(Investigation).all()
-
-    Yields:
-        Database session
-    """
+    """FastAPI dependency for database sessions."""
     db = SessionLocal()
     try:
         yield db
@@ -193,22 +157,10 @@ def get_db_session() -> Generator[Session, None, None]:
         db.close()
 
 
-# ============================================================================
-# FastAPI Dependency (Asynchronous)
-# ============================================================================
-async def get_async_db_session() -> AsyncGenerator[AsyncSession, None]:
-    """
-    FastAPI dependency for async database sessions.
-
-    Usage in FastAPI:
-        @app.get("/investigations")
-        async def list_investigations(db: AsyncSession = Depends(get_async_db_session)):
-            result = await db.execute(select(Investigation))
-            return result.scalars().all()
-
-    Yields:
-        Async database session
-    """
+async def get_async_db_session() -> AsyncGenerator:
+    """FastAPI dependency for async database sessions."""
+    if not ASYNC_AVAILABLE or AsyncSessionLocal is None:
+        raise RuntimeError("Async database not available")
     async with AsyncSessionLocal() as session:
         try:
             yield session
@@ -220,30 +172,10 @@ async def get_async_db_session() -> AsyncGenerator[AsyncSession, None]:
 # Health Check
 # ============================================================================
 def check_db_health() -> bool:
-    """
-    Check database connectivity.
-
-    Returns:
-        True if database is accessible, False otherwise
-    """
+    """Check database connectivity."""
     try:
         with engine.connect() as conn:
             conn.execute(text("SELECT 1"))
-        return True
-    except Exception:
-        return False
-
-
-async def check_async_db_health() -> bool:
-    """
-    Check database connectivity (async version).
-
-    Returns:
-        True if database is accessible, False otherwise
-    """
-    try:
-        async with async_engine.connect() as conn:
-            await conn.execute(text("SELECT 1"))
         return True
     except Exception:
         return False
