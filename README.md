@@ -323,45 +323,63 @@ poetry run pytest --cov=src --cov-report=html
 - Agent feature specifications
 - System design documentation
 
-⏳ **Phase 2: Infrastructure** (NEXT)
+✅ **Phase 2: Infrastructure** (COMPLETED)
 - Docker Compose with all services
 - Python project setup (pyproject.toml)
-- Configuration management
+- Configuration management with Pydantic settings
+- Database migrations with Alembic
 
-⏳ **Phase 3: Data Layer**
-- SQLAlchemy models
-- Data repositories
-- Dataset ingestion
+✅ **Phase 3: Data Layer** (COMPLETED)
+- SQLAlchemy models (Account, Transaction, Investigation)
+- Data repositories with query patterns
+- Kaggle dataset ingestion with PostgreSQL COPY (10-100x faster)
+- Synthetic account generation with Faker
 
-⏳ **Phase 4: RAG System**
-- BGE embedding model
-- Policy indexing
-- Semantic retrieval
+✅ **Phase 4: RAG System** (COMPLETED)
+- BGE embedding model (BAAI/bge-small-en-v1.5, 384 dims)
+- FAISS vector store with cosine similarity
+- Policy document indexing with chunking (512 chars, 50 overlap)
+- Semantic retrieval with citation tracking
 
-⏳ **Phase 5: Tools**
-- Tool interface and executor
-- All 4 tools (transaction, RAG, FRED, merchant)
+✅ **Phase 5: Tools** (COMPLETED)
+- Tool execution framework with Pydantic validation
+- Transaction tools (queries, statistics, fraud detection)
+- Account tools (profile, risk assessment)
+- Policy search tool (RAG integration)
+- Tool registry with auto-discovery
 
-⏳ **Phase 6: LangGraph Agents**
-- State schema
-- All 6 agents
-- Graph construction
+✅ **Phase 6: LangGraph Agents** (COMPLETED)
+- InvestigationState TypedDict with operator.add accumulators
+- All 6 agents implemented:
+  - TriageAgent (anomaly detection)
+  - ResearchAgent (evidence collection)
+  - PolicyAgent (compliance checking)
+  - RiskAgent (risk scoring)
+  - GuardrailAgent (safety validation)
+  - ReportAgent (report generation)
+- LangGraph orchestration with conditional routing
+- PostgreSQL checkpointing for state persistence
 
-⏳ **Phase 7: Guardrails**
-- Validation rules
-- Hallucination detection
+⏳ **Phase 7: Guardrails** (IN PROGRESS)
+- ✅ GuardrailAgent implemented with 6 validation checks
+- ⏳ Hallucination detection refinement
+- ⏳ Integration testing with edge cases
 
-⏳ **Phase 8: Observability**
+⏳ **Phase 8: Observability** (NEXT)
 - OpenTelemetry tracing
 - Langfuse LLM logging
+- Structured JSON logging
+- Prometheus metrics
 
 ⏳ **Phase 9: n8n Workflow**
 - FastAPI endpoints
-- n8n workflow
+- n8n workflow integration
+- Webhook handlers
 
 ⏳ **Phase 10: UI Dashboard**
 - Investigation list
 - Trace viewer
+- React + TypeScript frontend
 
 ---
 
@@ -475,6 +493,6 @@ For questions or issues, see:
 
 ---
 
-**Last Updated**: 2026-02-16
-**Current Phase**: Phase 1 Complete (Architecture Design)
-**Status**: Ready for Phase 2 (Infrastructure)
+**Last Updated**: 2026-02-17
+**Current Phase**: Phase 6 Complete (LangGraph Agents)
+**Status**: Multi-agent pipeline fully operational, ready for Phase 7-8 (Guardrails refinement and Observability)
