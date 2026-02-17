@@ -1,0 +1,18 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(alembic init:*)",
+      "Bash(poetry install:*)",
+      "Bash(pip install:*)",
+      "Bash(python -m poetry install:*)",
+      "Bash(python -m venv:*)",
+      "Bash(source .venv/Scripts/activate)",
+      "Bash(alembic revision:*)",
+      "Bash(docker ps:*)",
+      "Bash(python scripts/test_db_connectivity.py:*)",
+      "Bash(alembic upgrade:*)",
+      "Bash(alembic current:*)",
+      "Bash(alembic downgrade:*)"
+    ]
+  }
+}
