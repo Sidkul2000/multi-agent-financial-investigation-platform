@@ -13,20 +13,40 @@ interface LLMCall {
   prompt: string;
   response: string;
   tokens?: number;
+  latency_ms?: number;
   timestamp: string;
 }
 
 interface ToolCall {
+  agent: string;
   tool: string;
   arguments: any;
   result: any;
   timestamp: string;
 }
 
+interface RAGItem {
+  source?: string;
+  label?: string;
+  summary?: string;
+  citation?: string;
+  relevance?: number;
+  snippet?: string;
+}
+
+interface RAGRetrieval {
+  agent: string;
+  type: 'database' | 'vector_store';
+  label: string;
+  queries?: string[];
+  items: RAGItem[];
+}
+
 interface AgentWorkflowViewerProps {
   agentHistory: AgentStep[];
   llmCalls?: LLMCall[];
   toolCalls?: ToolCall[];
+  ragRetrievals?: RAGRetrieval[];
   status: string;
 }
 
@@ -45,6 +65,7 @@ export function AgentWorkflowViewer({
   agentHistory,
   llmCalls = [],
   toolCalls = [],
+  ragRetrievals = [],
   status,
 }: AgentWorkflowViewerProps) {
   const [expanded, setExpanded] = useState(true);
@@ -71,16 +92,14 @@ export function AgentWorkflowViewer({
     return 'done';
   };
 
-  const getAgentTools = (agentName: string) => {
-    const steps = agentHistory.filter(s => s.agent === agentName);
-    if (steps.length === 0) return [];
-    const agentStart = new Date(steps[0].timestamp).getTime();
-    const agentEnd = new Date(steps[steps.length - 1].timestamp).getTime() + 100;
-    return toolCalls.filter(c => {
-      const t = new Date(c.timestamp).getTime();
-      return t >= agentStart && t <= agentEnd;
-    });
-  };
+  const getAgentToolCalls = (agentName: string) =>
+    toolCalls.filter(c => c.agent === agentName);
+
+  const getAgentLLMCalls = (agentName: string) =>
+    llmCalls.filter(c => c.agent === agentName);
+
+  const getAgentRAG = (agentName: string) =>
+    ragRetrievals.filter(r => r.agent === agentName);
 
   const getSummary = (agentName: string): string => {
     const entry = lastEntryByAgent.get(agentName);
@@ -90,6 +109,8 @@ export function AgentWorkflowViewer({
     if (d && typeof d === 'object') return JSON.stringify(d).substring(0, 140);
     return '';
   };
+
+  const hasThinking = llmCalls.length > 0;
 
   return (
     <div className="bg-white shadow-sm rounded-lg overflow-hidden">
@@ -110,18 +131,23 @@ export function AgentWorkflowViewer({
             <span className="text-sm text-green-600 font-medium">✓ Completed</span>
           )}
         </div>
-        <div className="flex items-center space-x-2">
-          {llmCalls.length > 0 && (
+        <div className="flex items-center space-x-2" onClick={e => e.stopPropagation()}>
+          {hasThinking && (
             <button
-              onClick={(e) => { e.stopPropagation(); setShowThinking(!showThinking); }}
-              className={`px-3 py-1 text-xs font-medium rounded-md ${
-                showThinking ? 'bg-indigo-100 text-indigo-700' : 'bg-gray-100 text-gray-700 hover:bg-gray-200'
+              onClick={() => setShowThinking(!showThinking)}
+              title="Show the full LLM prompts and responses for each agent — how it reasoned about the evidence"
+              className={`px-3 py-1 text-xs font-medium rounded-md border transition-colors ${
+                showThinking
+                  ? 'bg-indigo-100 text-indigo-700 border-indigo-300'
+                  : 'bg-gray-50 text-gray-600 border-gray-200 hover:bg-gray-100'
               }`}
             >
-              🧠 {showThinking ? 'Hide Thinking' : 'Show Thinking'}
+              🧠 {showThinking ? 'Hide Agent Thinking' : 'Show Agent Thinking'}
             </button>
           )}
-          <span className="text-gray-400 text-sm">{expanded ? '▼' : '▶'}</span>
+          <span className="text-gray-400 text-sm cursor-pointer" onClick={() => setExpanded(!expanded)}>
+            {expanded ? '▼' : '▶'}
+          </span>
         </div>
       </div>
 
@@ -175,8 +201,9 @@ export function AgentWorkflowViewer({
               {AGENT_ORDER.filter(a => completedAgents.has(a)).map((agentName) => {
                 const meta = AGENT_META[agentName] ?? { icon: '🤖', label: agentName };
                 const summary = getSummary(agentName);
-                const agentToolCalls = getAgentTools(agentName);
-                const agentLLMCalls = llmCalls.filter(c => c.agent === agentName);
+                const agentToolCalls = getAgentToolCalls(agentName);
+                const agentLLMCalls = getAgentLLMCalls(agentName);
+                const agentRAG = getAgentRAG(agentName);
                 const lastEntry = lastEntryByAgent.get(agentName)!;
                 const isOpen = expandedAgent === agentName;
 
@@ -207,6 +234,16 @@ export function AgentWorkflowViewer({
                             🔧 {agentToolCalls.length}
                           </span>
                         )}
+                        {agentRAG.length > 0 && (
+                          <span className="text-xs bg-blue-50 text-blue-600 px-1.5 py-0.5 rounded font-medium">
+                            🗄 RAG
+                          </span>
+                        )}
+                        {agentLLMCalls.length > 0 && (
+                          <span className="text-xs bg-indigo-50 text-indigo-600 px-1.5 py-0.5 rounded font-medium">
+                            🧠 {agentLLMCalls.length}
+                          </span>
+                        )}
                         <span className="text-xs text-green-600 font-semibold">✓</span>
                         <span className="text-gray-300 text-xs">{isOpen ? '▲' : '▼'}</span>
                       </div>
@@ -214,14 +251,78 @@ export function AgentWorkflowViewer({
 
                     {/* Expanded Details */}
                     {isOpen && (
-                      <div className="border-t border-gray-100 bg-gray-50 px-4 py-3 space-y-3">
+                      <div className="border-t border-gray-100 bg-gray-50 px-4 py-3 space-y-4">
+                        {/* Summary */}
                         {summary && (
                           <div className="text-sm text-gray-700 bg-white border border-gray-200 rounded px-3 py-2">
                             {summary}
                           </div>
                         )}
 
-                        {/* Tool Calls */}
+                        {/* ── RAG / Data Retrieved ── */}
+                        {agentRAG.map((retrieval, ri) => (
+                          <div key={ri}>
+                            <p className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-2 flex items-center gap-1">
+                              {retrieval.type === 'vector_store' ? '🗄' : '🗃'} {retrieval.label}
+                            </p>
+
+                            {/* Queries (vector store only) */}
+                            {retrieval.queries && retrieval.queries.length > 0 && (
+                              <div className="mb-2">
+                                <p className="text-xs text-gray-400 mb-1">Search queries issued:</p>
+                                <div className="flex flex-wrap gap-1">
+                                  {retrieval.queries.map((q, qi) => (
+                                    <span key={qi} className="text-xs bg-blue-50 text-blue-700 border border-blue-100 rounded px-2 py-0.5">
+                                      {q}
+                                    </span>
+                                  ))}
+                                </div>
+                              </div>
+                            )}
+
+                            {/* Items */}
+                            <div className="space-y-1">
+                              {retrieval.items.map((item, ii) => (
+                                <div key={ii} className="bg-white border border-gray-200 rounded px-3 py-2">
+                                  {/* Database item */}
+                                  {retrieval.type === 'database' && (
+                                    <div>
+                                      <span className="text-xs font-medium text-gray-700">{item.label}</span>
+                                      {item.summary && (
+                                        <p className="text-xs text-gray-500 mt-0.5">{item.summary}</p>
+                                      )}
+                                    </div>
+                                  )}
+                                  {/* Vector store item */}
+                                  {retrieval.type === 'vector_store' && (
+                                    <div>
+                                      <div className="flex items-center justify-between gap-2">
+                                        <span className="text-xs font-medium text-gray-700">{item.citation}</span>
+                                        {item.relevance !== undefined && (
+                                          <span className={`text-xs font-semibold px-1.5 py-0.5 rounded ${
+                                            item.relevance >= 0.8 ? 'bg-green-100 text-green-700' :
+                                            item.relevance >= 0.6 ? 'bg-yellow-100 text-yellow-700' :
+                                            'bg-gray-100 text-gray-500'
+                                          }`}>
+                                            {(item.relevance * 100).toFixed(0)}% match
+                                          </span>
+                                        )}
+                                      </div>
+                                      {item.snippet && (
+                                        <p className="text-xs text-gray-500 mt-1 italic line-clamp-2">{item.snippet}</p>
+                                      )}
+                                    </div>
+                                  )}
+                                </div>
+                              ))}
+                              {retrieval.items.length === 0 && (
+                                <p className="text-xs text-gray-400 italic">No items retrieved</p>
+                              )}
+                            </div>
+                          </div>
+                        ))}
+
+                        {/* ── Tool Calls ── */}
                         {agentToolCalls.length > 0 && (
                           <div>
                             <p className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-2">
@@ -258,27 +359,34 @@ export function AgentWorkflowViewer({
                           </div>
                         )}
 
-                        {/* LLM Thinking */}
+                        {/* ── LLM Thinking (only when toggle enabled) ── */}
                         {showThinking && agentLLMCalls.length > 0 && (
                           <div>
-                            <p className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-2">
-                              🧠 LLM Calls ({agentLLMCalls.length})
+                            <p className="text-xs font-semibold text-indigo-500 uppercase tracking-wide mb-2 flex items-center gap-1">
+                              🧠 Agent Reasoning ({agentLLMCalls.length} LLM call{agentLLMCalls.length > 1 ? 's' : ''})
                             </p>
                             {agentLLMCalls.map((call, i) => (
-                              <details key={i} className="bg-white rounded border border-gray-200 mb-1">
-                                <summary className="px-3 py-2 text-sm cursor-pointer hover:bg-gray-50">
-                                  Call #{i + 1}{call.tokens ? ` · ${call.tokens} tokens` : ''}
+                              <details key={i} className="bg-indigo-50 rounded border border-indigo-100 mb-1">
+                                <summary className="px-3 py-2 text-sm text-indigo-700 cursor-pointer hover:bg-indigo-100 flex items-center gap-2">
+                                  <span>Call #{i + 1}</span>
+                                  {call.tokens && (
+                                    <span className="text-xs text-indigo-400">{call.tokens} tokens</span>
+                                  )}
+                                  {call.latency_ms && (
+                                    <span className="text-xs text-indigo-400">{call.latency_ms}ms</span>
+                                  )}
+                                  <span className="text-xs text-indigo-300 ml-auto">expand</span>
                                 </summary>
                                 <div className="px-3 pb-3 space-y-2">
                                   <div>
-                                    <p className="text-xs font-medium text-gray-500 mb-0.5">Prompt</p>
-                                    <pre className="text-xs text-gray-600 bg-gray-50 p-2 rounded overflow-x-auto max-h-40 whitespace-pre-wrap">
+                                    <p className="text-xs font-medium text-indigo-600 mb-0.5">Prompt (what agent was asked)</p>
+                                    <pre className="text-xs text-gray-700 bg-white border border-indigo-100 p-2 rounded overflow-x-auto max-h-48 whitespace-pre-wrap">
                                       {call.prompt}
                                     </pre>
                                   </div>
                                   <div>
-                                    <p className="text-xs font-medium text-gray-500 mb-0.5">Response</p>
-                                    <pre className="text-xs text-gray-600 bg-gray-50 p-2 rounded overflow-x-auto max-h-40 whitespace-pre-wrap">
+                                    <p className="text-xs font-medium text-indigo-600 mb-0.5">Response (how agent reasoned)</p>
+                                    <pre className="text-xs text-gray-700 bg-white border border-indigo-100 p-2 rounded overflow-x-auto max-h-48 whitespace-pre-wrap">
                                       {call.response}
                                     </pre>
                                   </div>
@@ -286,6 +394,13 @@ export function AgentWorkflowViewer({
                               </details>
                             ))}
                           </div>
+                        )}
+
+                        {/* Nudge to enable thinking if it's available but hidden */}
+                        {!showThinking && agentLLMCalls.length > 0 && (
+                          <p className="text-xs text-gray-400 italic">
+                            💡 Enable <strong>Show Agent Thinking</strong> above to see the full LLM reasoning for this agent.
+                          </p>
                         )}
                       </div>
                     )}

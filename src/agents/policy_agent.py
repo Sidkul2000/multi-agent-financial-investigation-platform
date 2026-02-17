@@ -91,6 +91,22 @@ class PolicyAgent(BaseAgent):
                 summary=f"Compliance: {policy_output.violations_found} violation(s) found, status={policy_output.compliance_status}",
             )
 
+            # Record RAG retrieval: what policy docs the vector store returned
+            new_state["rag_retrievals"].append({
+                "agent": "PolicyAgent",
+                "type": "vector_store",
+                "label": f"Policy Documents (RAG) — {len(policy_results)} docs from {len(queries)} queries",
+                "queries": queries,
+                "items": [
+                    {
+                        "citation": r.get("citation", "Unknown policy"),
+                        "relevance": round(float(r.get("score", 0.0)), 3),
+                        "snippet": (r.get("text") or "")[:250],
+                    }
+                    for r in policy_results[:8]
+                ],
+            })
+
             # Add violations to accumulator — normalize to UI schema, deduplicate by (policy_name, section)
             seen_violations = set()
             for violation in policy_output.violations:
@@ -131,13 +147,7 @@ class PolicyAgent(BaseAgent):
 
         except Exception as e:
             logger.error(f"[PolicyAgent] Error: {e}")
-            error_state = state.copy()
-            error_state["errors"].append({
-                "agent": self.name,
-                "error": str(e),
-                "type": type(e).__name__,
-            })
-            return error_state
+            return self._make_error_state(state, e)
 
     def _generate_policy_queries(self, state: InvestigationState) -> List[str]:
         """Generate policy search queries based on evidence."""

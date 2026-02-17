@@ -57,6 +57,7 @@ class InvestigationState(TypedDict):
     # Guardrail Agent Output
     guardrail_passed: Optional[bool]  # Whether guardrails passed
     guardrail_violations: Annotated[List[Dict[str, Any]], operator.add]  # Failed checks
+    guardrail_checks: Optional[List[Dict[str, Any]]]  # ALL check results (pass + fail)
     confidence_score: Optional[float]  # Confidence in conclusions (0-1)
     evidence_quality: Optional[str]  # "weak", "moderate", "strong"
 
@@ -78,6 +79,9 @@ class InvestigationState(TypedDict):
     # Evidence and citations
     evidence: Annotated[List[Dict[str, Any]], operator.add]  # Evidence gathered
     citations: Annotated[List[Dict[str, Any]], operator.add]  # Policy citations
+
+    # RAG / data retrieval audit trail (what each agent fetched)
+    rag_retrievals: Annotated[List[Dict[str, Any]], operator.add]
 
     # Current execution state
     current_agent: Optional[str]  # Current agent executing
@@ -139,6 +143,7 @@ def create_initial_state(
         # Guardrail outputs
         guardrail_passed=None,
         guardrail_violations=[],
+        guardrail_checks=None,
         confidence_score=None,
         evidence_quality=None,
         # Report outputs
@@ -152,6 +157,7 @@ def create_initial_state(
         errors=[],
         evidence=[],
         citations=[],
+        rag_retrievals=[],
         current_agent=None,
         status="pending",
         error_message=None,

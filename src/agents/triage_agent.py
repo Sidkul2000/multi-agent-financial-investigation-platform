@@ -137,15 +137,10 @@ class TriageAgent(BaseAgent):
 
         except Exception as e:
             logger.error(f"[TriageAgent] Error: {e}")
-            error_state = state.copy()
-            error_state["status"] = "failed"
-            error_state["error_message"] = f"Triage failed: {str(e)}"
-            error_state["errors"].append({
-                "agent": self.name,
-                "error": str(e),
-                "type": type(e).__name__,
+            return self._make_error_state(state, e, {
+                "status": "failed",
+                "error_message": f"Triage failed: {str(e)}",
             })
-            return error_state
 
     def _analyze_anomaly(
         self,
@@ -167,7 +162,8 @@ class TriageAgent(BaseAgent):
             TriageOutput with decision
         """
         # Build prompt
-        prompt = f"""You are a financial fraud investigator performing triage on a suspicious account.
+        prompt = f"""You are a financial fraud investigator performing triage on an account that has been flagged for review.
+Your job is to assess objectively whether an anomaly truly exists — most routine reviews find no anomaly.
 
 ACCOUNT INFORMATION:
 - Account ID: {account.get('id')}
@@ -210,7 +206,9 @@ RESPOND IN JSON FORMAT:
 REQUIREMENTS:
 - Reasons must be SPECIFIC (reference transaction IDs, amounts, merchants)
 - NO speculative language ("might", "possibly", "could be")
-- Confidence >= 0.7 required to investigate
+- Confidence >= 0.7 required to set anomaly_detected=true
+- If the account shows normal patterns consistent with its risk profile, set anomaly_detected=false and investigation_level="low"
+- Routine compliance reviews on clean accounts should result in anomaly_detected=false
 - Investigation level based on severity and risk
 """
 

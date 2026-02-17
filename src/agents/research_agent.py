@@ -131,6 +131,53 @@ class ResearchAgent(BaseAgent):
                 ),
             )
 
+            # Record what was retrieved from database tools
+            account = account_data.get("account", {})
+            amt = transaction_analysis.get("amount_range", {})
+            new_state["rag_retrievals"].append({
+                "agent": "ResearchAgent",
+                "type": "database",
+                "label": "Account & Transaction Data",
+                "items": [
+                    {
+                        "source": "get_account",
+                        "label": "Account Profile",
+                        "summary": (
+                            f"{account.get('account_holder_name', 'Unknown')} — "
+                            f"{account.get('account_type', '?')} account, "
+                            f"risk={account.get('risk_profile', '?')}, "
+                            f"age={account.get('account_age_days', '?')} days"
+                        ),
+                    },
+                    {
+                        "source": "get_account_transactions",
+                        "label": "Transaction History (30 days)",
+                        "summary": (
+                            f"{transaction_analysis.get('total_transactions', 0)} transactions, "
+                            f"avg=${amt.get('avg', 0):.2f}, "
+                            f"max=${amt.get('max', 0):.2f}, "
+                            f"{transaction_analysis.get('unique_merchants', 0)} merchant categories"
+                        ),
+                    },
+                    {
+                        "source": "get_fraud_transactions",
+                        "label": "Fraud Flag History (90 days)",
+                        "summary": (
+                            f"{transaction_analysis.get('fraud_count', 0)} transaction(s) flagged as fraud "
+                            f"({transaction_analysis.get('fraud_count', 0) / max(transaction_analysis.get('total_transactions', 1), 1) * 100:.1f}% rate)"
+                        ),
+                    },
+                    {
+                        "source": "get_account_statistics",
+                        "label": "Account Statistics",
+                        "summary": (
+                            f"account_count={account_data.get('transaction_count', 0)}, "
+                            f"categories={transaction_analysis.get('top_categories', [])}"
+                        ),
+                    },
+                ],
+            })
+
             # Add deduplicated suspicious patterns to accumulator
             new_state["suspicious_patterns"].extend(deduped_patterns)
 
@@ -156,13 +203,7 @@ class ResearchAgent(BaseAgent):
 
         except Exception as e:
             logger.error(f"[ResearchAgent] Error: {e}")
-            error_state = state.copy()
-            error_state["errors"].append({
-                "agent": self.name,
-                "error": str(e),
-                "type": type(e).__name__,
-            })
-            return error_state
+            return self._make_error_state(state, e)
 
     def _gather_account_data(self, state: InvestigationState) -> Dict[str, Any]:
         """Gather comprehensive account information."""

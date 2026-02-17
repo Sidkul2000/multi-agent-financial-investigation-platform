@@ -98,13 +98,7 @@ class RiskAgent(BaseAgent):
 
         except Exception as e:
             logger.error(f"[RiskAgent] Error: {e}")
-            error_state = state.copy()
-            error_state["errors"].append({
-                "agent": self.name,
-                "error": str(e),
-                "type": type(e).__name__,
-            })
-            return error_state
+            return self._make_error_state(state, e)
 
     def _calculate_risk_factors(self, state: InvestigationState) -> List[RiskFactor]:
         """Calculate individual risk factors from state."""

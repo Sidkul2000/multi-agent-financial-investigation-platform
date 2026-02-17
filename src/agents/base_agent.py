@@ -5,17 +5,29 @@ Provides common functionality: LLM integration, tool execution, logging.
 """
 
 import logging
+import time
 from abc import ABC, abstractmethod
 from datetime import datetime
 from typing import Any, Dict, List, Optional
 
 from src.config import settings
 from src.models.llm import create_llm
+from src.observability.langfuse_client import LLMObserver
 from src.tools import ToolExecutor
 
 from .state import InvestigationState
 
 logger = logging.getLogger(__name__)
+
+# Fields that use operator.add in InvestigationState.
+# LangGraph merges these by ADDING the returned list to the existing accumulated list.
+# Nodes must therefore return ONLY the NEW items — never the full accumulated list.
+_ACCUMULATOR_FIELDS = frozenset({
+    "suspicious_patterns", "policy_violations", "compliance_citations",
+    "regulatory_concerns", "risk_factors", "guardrail_violations",
+    "recommendations", "next_steps", "agent_history", "tool_calls",
+    "llm_calls", "errors", "evidence", "citations", "rag_retrievals",
+})
 
 
 class BaseAgent(ABC):
@@ -49,6 +61,7 @@ class BaseAgent(ABC):
         self.name = name
         self.description = description
         self.temperature = temperature
+        self._investigation_id: Optional[str] = None  # set on first execute() call
 
         # Initialize LLM via provider factory (supports Gemini, OpenAI, Groq)
         self.llm = create_llm(temperature=temperature)
@@ -56,6 +69,10 @@ class BaseAgent(ABC):
 
         # Initialize tool executor
         self.tool_executor = ToolExecutor(tools=tools or [])
+
+        # Per-execution buffers — flushed into state on every node exit
+        self._pending_tool_calls: List[Dict[str, Any]] = []
+        self._pending_llm_calls: List[Dict[str, Any]] = []
 
         logger.info(f"Initialized agent: {name}")
 
@@ -118,6 +135,9 @@ class BaseAgent(ABC):
         Returns:
             Updated state
         """
+        # Keep investigation_id in sync for Langfuse tracing
+        self._investigation_id = state.get("investigation_id")
+
         # Add agent execution log with meaningful summary
         execution_log = self._log_execution(
             state,
@@ -125,18 +145,64 @@ class BaseAgent(ABC):
             details=summary if summary else f"Updated: {', '.join(updates.keys())}",
         )
 
-        # Merge updates with state
-        new_state = state.copy()
+        # Build the returned state:
+        # - Scalar/dict fields: carry forward from state, then apply updates
+        # - Accumulator fields (operator.add): reset to [] so LangGraph only
+        #   receives the NEW delta items; it merges via operator.add automatically.
+        new_state = {}
+        for key, value in state.items():
+            if key in _ACCUMULATOR_FIELDS:
+                new_state[key] = []  # will be filled with only new items below
+            else:
+                new_state[key] = value
+
         new_state.update(updates)
 
-        # Append to agent history
-        if "agent_history" not in new_state:
-            new_state["agent_history"] = []
-        new_state["agent_history"].append(execution_log)
-
-        # Update current agent
+        # Return only THIS execution's log entry; LangGraph appends to history
+        new_state["agent_history"] = [execution_log]
         new_state["current_agent"] = self.name
 
+        # Flush pending tool/llm call buffers (only THIS agent's calls for this run)
+        new_state["tool_calls"] = list(self._pending_tool_calls)
+        new_state["llm_calls"] = list(self._pending_llm_calls)
+        self._pending_tool_calls = []
+        self._pending_llm_calls = []
+
+        return new_state
+
+    def _make_error_state(
+        self,
+        state: InvestigationState,
+        error: Exception,
+        extra_updates: Optional[Dict[str, Any]] = None,
+    ) -> InvestigationState:
+        """
+        Build a minimal error state that is safe to return from a LangGraph node.
+
+        Resets all operator.add accumulators to [] (so LangGraph doesn't re-add
+        the already-accumulated items) and appends only this error entry.
+        """
+        new_state = {}
+        for key, value in state.items():
+            if key in _ACCUMULATOR_FIELDS:
+                new_state[key] = []
+            else:
+                new_state[key] = value
+
+        if extra_updates:
+            new_state.update(extra_updates)
+
+        new_state["errors"] = [{
+            "agent": self.name,
+            "error": str(error),
+            "type": type(error).__name__,
+        }]
+        new_state["current_agent"] = self.name
+        # Flush buffers on error too
+        new_state["tool_calls"] = list(self._pending_tool_calls)
+        new_state["llm_calls"] = list(self._pending_llm_calls)
+        self._pending_tool_calls = []
+        self._pending_llm_calls = []
         return new_state
 
     def _call_llm(
@@ -168,8 +234,50 @@ class BaseAgent(ABC):
             else:
                 lc_messages.append(HumanMessage(content=msg["content"]))
 
-        # Call LLM
+        # Call LLM with latency tracking
+        t0 = time.time()
         response = self.llm.invoke(lc_messages)
+        latency_ms = (time.time() - t0) * 1000
+
+        # Extract token usage from response metadata (provider-dependent)
+        tokens_prompt = tokens_completion = None
+        usage = getattr(response, "usage_metadata", None) or {}
+        if usage:
+            tokens_prompt = usage.get("input_tokens") or usage.get("prompt_tokens")
+            tokens_completion = usage.get("output_tokens") or usage.get("completion_tokens")
+
+        # Send to Langfuse if configured
+        try:
+            observer = LLMObserver(
+                investigation_id=self._investigation_id or "unknown",
+                agent_name=self.name,
+            )
+            if observer.client:
+                observer.log_llm_call(
+                    model=settings.llm_model,
+                    messages=[{"role": m.type, "content": m.content} for m in lc_messages],
+                    response=response.content,
+                    temperature=self.temperature,
+                    tokens_prompt=tokens_prompt,
+                    tokens_completion=tokens_completion,
+                    latency_ms=latency_ms,
+                    metadata={"agent": self.name},
+                )
+        except Exception as lf_err:
+            logger.debug(f"[{self.name}] Langfuse logging skipped: {lf_err}")
+
+        # Record LLM call in buffer — full prompt + response for "Show Thinking"
+        total_tokens = (tokens_prompt or 0) + (tokens_completion or 0)
+        # Use last human message as prompt (truncated to 4000 chars)
+        last_user = next((m.content for m in reversed(lc_messages) if hasattr(m, "type") and m.type == "human"), "")
+        self._pending_llm_calls.append({
+            "agent": self.name,
+            "prompt": last_user[:4000],
+            "response": response.content[:4000],
+            "tokens": total_tokens if total_tokens else None,
+            "latency_ms": round(latency_ms),
+            "timestamp": datetime.utcnow().isoformat(),
+        })
 
         return response.content
 
@@ -192,6 +300,14 @@ class BaseAgent(ABC):
 
         if result.success:
             logger.info(f"[{self.name}] Tool '{tool_name}' executed successfully")
+            # Record call in buffer for state flush
+            self._pending_tool_calls.append({
+                "agent": self.name,
+                "tool": tool_name,
+                "arguments": arguments,
+                "result": result.result,
+                "timestamp": datetime.utcnow().isoformat(),
+            })
             return result.result
         else:
             logger.error(f"[{self.name}] Tool '{tool_name}' failed: {result.error}")

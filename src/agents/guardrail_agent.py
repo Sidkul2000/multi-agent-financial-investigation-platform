@@ -85,6 +85,8 @@ class GuardrailAgent(BaseAgent):
                 "guardrail_passed": guardrail_output.overall_passed,
                 "confidence_score": guardrail_output.confidence_score,
                 "evidence_quality": guardrail_output.evidence_quality,
+                # All checks (passed + failed) for UI display
+                "guardrail_checks": [v.model_dump() for v in guardrail_output.validation_results],
             }
 
             new_state = self._update_state_with_execution(
@@ -116,17 +118,11 @@ class GuardrailAgent(BaseAgent):
 
         except Exception as e:
             logger.error(f"[GuardrailAgent] Error: {e}")
-            error_state = state.copy()
-            error_state["errors"].append({
-                "agent": self.name,
-                "error": str(e),
-                "type": type(e).__name__,
+            return self._make_error_state(state, e, {
+                "guardrail_passed": False,
+                "confidence_score": 0.0,
+                "evidence_quality": "weak",
             })
-            # Mark guardrails as failed
-            error_state["guardrail_passed"] = False
-            error_state["confidence_score"] = 0.0
-            error_state["evidence_quality"] = "weak"
-            return error_state
 
     def _run_validations(self, state: InvestigationState) -> List[ValidationResult]:
         """Run all validation checks."""
@@ -318,8 +314,9 @@ class GuardrailAgent(BaseAgent):
         inconsistencies = []
 
         # Check 1: Triage priority vs risk level
-        triage_priority = state.get("triage_priority", "").lower()
-        risk_level = state.get("risk_level", "").lower()
+        # Use `or ""` — `.get(key, "")` returns None (not "") when key exists as None
+        triage_priority = (state.get("triage_priority") or "").lower()
+        risk_level = (state.get("risk_level") or "").lower()
 
         priority_risk_map = {
             "low": ["low"],
@@ -338,7 +335,7 @@ class GuardrailAgent(BaseAgent):
 
         # Check 2: Violations vs risk score
         violations = state.get("policy_violations", [])
-        risk_score = state.get("risk_score", 0.0)
+        risk_score = state.get("risk_score") or 0.0  # None → 0.0 for comparison
 
         if len(violations) > 0 and risk_score < 0.3:
             inconsistencies.append({
@@ -374,7 +371,7 @@ class GuardrailAgent(BaseAgent):
     def _validate_risk_calculation(self, state: InvestigationState) -> ValidationResult:
         """Validate risk calculation is reasonable."""
         risk_score = state.get("risk_score")
-        risk_level = state.get("risk_level", "").lower()
+        risk_level = (state.get("risk_level") or "").lower()
 
         if risk_score is None:
             return ValidationResult(

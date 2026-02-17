@@ -35,7 +35,18 @@ export interface InvestigationDetail extends Investigation {
     policy_citation: string;
   }>;
   guardrail_passed?: boolean;
+  guardrail_checks?: Array<{
+    check_name: string;
+    passed: boolean;
+    severity: string;
+    message: string;
+    details?: any;
+  }>;
   confidence_score?: number;
+  evidence_quality?: string;
+  investigation_type?: string;
+  total_tokens?: number;
+  total_cost?: number;
   final_report?: {
     summary: any;
     findings: any;
@@ -64,13 +75,29 @@ export interface InvestigationDetail extends Investigation {
     prompt: string;
     response: string;
     tokens?: number;
+    latency_ms?: number;
     timestamp: string;
   }>;
   tool_calls?: Array<{
+    agent: string;
     tool: string;
     arguments: any;
     result: any;
     timestamp: string;
+  }>;
+  rag_retrievals?: Array<{
+    agent: string;
+    type: 'database' | 'vector_store';
+    label: string;
+    queries?: string[];
+    items: Array<{
+      source?: string;
+      label?: string;
+      summary?: string;
+      citation?: string;
+      relevance?: number;
+      snippet?: string;
+    }>;
   }>;
 }
 

@@ -75,14 +75,21 @@ class InvestigationDetailResponse(InvestigationResponse):
     suspicious_patterns: Optional[List[Dict]] = None
     policy_violations: Optional[List[Dict]] = None
     guardrail_passed: Optional[bool] = None
+    guardrail_checks: Optional[List[Dict]] = None  # All 6 validation check results
     confidence_score: Optional[float] = None
+    evidence_quality: Optional[str] = None
+    investigation_type: Optional[str] = None
     final_report: Optional[Dict] = None
     error_message: Optional[str] = None
     compliance_action: Optional[Dict] = None
+    # Execution metrics
+    total_tokens: Optional[int] = None
+    total_cost: Optional[float] = None
     # Agent execution details for workflow viewer
     agent_history: Optional[List[Dict]] = None
     llm_calls: Optional[List[Dict]] = None
     tool_calls: Optional[List[Dict]] = None
+    rag_retrievals: Optional[List[Dict]] = None
 
 
 # Background task to run investigation
@@ -120,24 +127,31 @@ def run_investigation_background(
 
         # Update stored investigation with results
         if investigation_id in _investigations_store:
+            completed_at = final_state.get("completed_at") or datetime.utcnow().isoformat()
             _investigations_store[investigation_id].update({
                 "status": final_state.get("status", "completed"),
                 "updated_at": datetime.utcnow().isoformat(),
-                "completed_at": final_state.get("completed_at"),
+                "completed_at": completed_at,
                 "risk_level": final_state.get("risk_level"),
                 "risk_score": final_state.get("risk_score"),
                 "triage_decision": final_state.get("triage_decision"),
                 "triage_priority": final_state.get("triage_priority"),
+                "investigation_type": final_state.get("investigation_type"),
                 "suspicious_patterns": final_state.get("suspicious_patterns", []),
                 "policy_violations": final_state.get("policy_violations", []),
                 "guardrail_passed": final_state.get("guardrail_passed"),
+                "guardrail_checks": final_state.get("guardrail_checks"),
                 "confidence_score": final_state.get("confidence_score"),
+                "evidence_quality": final_state.get("evidence_quality"),
                 "final_report": final_state.get("final_report"),
                 "error_message": final_state.get("error_message"),
+                "total_tokens": final_state.get("total_tokens", 0),
+                "total_cost": final_state.get("total_cost", 0.0),
                 # Agent execution details for workflow viewer
                 "agent_history": final_state.get("agent_history", []),
                 "llm_calls": final_state.get("llm_calls", []),
                 "tool_calls": final_state.get("tool_calls", []),
+                "rag_retrievals": final_state.get("rag_retrievals", []),
                 "full_state": final_state,
             })
 
