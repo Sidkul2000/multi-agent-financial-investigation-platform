@@ -140,3 +140,6 @@ site/
 
 # Keep empty directories
 !.gitkeep
+
+*/node_modules/*
+/ui/node_modules/*

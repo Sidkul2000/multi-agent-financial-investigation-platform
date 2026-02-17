@@ -94,12 +94,8 @@ class Settings(BaseSettings):
     api_reload: bool = Field(default=True)
     api_workers: int = Field(default=4, ge=1)
 
-    cors_origins: list[str] = Field(
-        default=[
-            "http://localhost:3000",
-            "http://localhost:5678",
-            "http://localhost:8000",
-        ]
+    cors_origins: str = Field(
+        default="http://localhost:3000,http://localhost:5173,http://localhost:5678,http://localhost:8000"
     )
     cors_allow_credentials: bool = Field(default=True)
 
@@ -206,15 +202,18 @@ class Settings(BaseSettings):
         return self.environment == "development"
 
     # =========================================================================
+    # Computed Properties (continued)
+    # =========================================================================
+    @property
+    def cors_origins_list(self) -> list[str]:
+        """Parse CORS origins as list."""
+        if isinstance(self.cors_origins, list):
+            return self.cors_origins
+        return [origin.strip() for origin in self.cors_origins.split(",")]
+
+    # =========================================================================
     # Validators
     # =========================================================================
-    @field_validator("cors_origins", mode="before")
-    @classmethod
-    def parse_cors_origins(cls, v: str | list[str]) -> list[str]:
-        """Parse CORS origins from string or list."""
-        if isinstance(v, str):
-            return [origin.strip() for origin in v.split(",")]
-        return v
 
     @field_validator("google_api_key")
     @classmethod

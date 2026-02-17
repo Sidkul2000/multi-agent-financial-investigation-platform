@@ -6,12 +6,20 @@ Implements state machine with conditional routing between agents.
 
 import logging
 from datetime import datetime
-from typing import Literal
+from typing import Literal, Optional
 
-from langgraph.checkpoint.postgres import PostgresSaver
 from langgraph.graph import END, StateGraph
 
 from src.config import settings
+
+# Optional PostgreSQL checkpoint support
+try:
+    from langgraph.checkpoint.postgres import PostgresSaver
+    POSTGRES_AVAILABLE = True
+except ImportError:
+    PostgresSaver = None
+    POSTGRES_AVAILABLE = False
+    logging.warning("[Graph] PostgreSQL checkpointing not available - using in-memory only")
 
 from .guardrail_agent import GuardrailAgent
 from .policy_agent import PolicyAgent

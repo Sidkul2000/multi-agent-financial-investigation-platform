@@ -12,7 +12,12 @@
       "Bash(python scripts/test_db_connectivity.py:*)",
       "Bash(alembic upgrade:*)",
       "Bash(alembic current:*)",
-      "Bash(alembic downgrade:*)"
+      "Bash(alembic downgrade:*)",
+      "Bash(poetry run python:*)",
+      "Bash(python -c:*)",
+      "Bash(ls -la \"C:\\\\Users\\\\sidku\\\\Documents\\\\GitHub\\\\multi-agent-financial-investigation-platform\\\\src\"\" | grep -E \"config)",
+      "Bash(__ \")",
+      "Bash(test:*)"
     ]
   }
 }
