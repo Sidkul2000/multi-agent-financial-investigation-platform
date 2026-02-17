@@ -1,0 +1,241 @@
+[tool.poetry]
+name = "multi-agent-financial-investigation"
+version = "0.1.0"
+description = "Production-grade autonomous investigation system for analyzing suspicious financial activity"
+authors = ["Financial Compliance Team"]
+readme = "README.md"
+packages = [{include = "src"}]
+
+[tool.poetry.dependencies]
+python = "^3.11"
+
+# Core LangGraph & LangChain
+langgraph = "^0.2.0"
+langchain = "^0.3.0"
+langchain-core = "^0.3.0"
+langchain-community = "^0.3.0"
+
+# Google Gemini (LLM)
+google-generativeai = "^0.8.0"
+langchain-google-genai = "^2.0.0"
+
+# Embeddings & Vector DB
+sentence-transformers = "^3.0.0"
+faiss-cpu = "^1.8.0"
+chromadb = "^0.5.0"
+
+# ML Models (DistilBERT classifier)
+transformers = "^4.40.0"
+torch = "^2.3.0"
+
+# API Framework
+fastapi = "^0.115.0"
+uvicorn = {extras = ["standard"], version = "^0.30.0"}
+pydantic = "^2.9.0"
+pydantic-settings = "^2.5.0"
+
+# Database
+sqlalchemy = "^2.0.0"
+alembic = "^1.13.0"
+psycopg2-binary = "^2.9.9"
+asyncpg = "^0.29.0"
+
+# Redis
+redis = "^5.0.0"
+hiredis = "^2.3.0"
+
+# HTTP Client
+httpx = "^0.27.0"
+requests = "^2.32.0"
+
+# Data Processing
+pandas = "^2.2.0"
+numpy = "^2.0.0"
+pyarrow = "^16.0.0"
+
+# Synthetic Data Generation
+faker = "^25.0.0"
+
+# Observability
+opentelemetry-api = "^1.25.0"
+opentelemetry-sdk = "^1.25.0"
+opentelemetry-instrumentation-fastapi = "^0.46b0"
+opentelemetry-instrumentation-sqlalchemy = "^0.46b0"
+opentelemetry-exporter-otlp-proto-grpc = "^1.25.0"
+langfuse = "^2.40.0"
+prometheus-client = "^0.20.0"
+
+# Logging
+python-json-logger = "^2.0.7"
+
+# Utilities
+python-dotenv = "^1.0.0"
+pyyaml = "^6.0.1"
+click = "^8.1.7"
+
+[tool.poetry.group.dev.dependencies]
+# Testing
+pytest = "^8.2.0"
+pytest-asyncio = "^0.23.0"
+pytest-cov = "^5.0.0"
+pytest-mock = "^3.14.0"
+pytest-xdist = "^3.6.0"
+
+# Type Checking
+mypy = "^1.10.0"
+types-requests = "^2.32.0"
+types-redis = "^4.6.0"
+
+# Linting & Formatting
+ruff = "^0.4.0"
+black = "^24.4.0"
+
+# Pre-commit
+pre-commit = "^3.7.0"
+
+# Documentation
+mkdocs = "^1.6.0"
+mkdocs-material = "^9.5.0"
+
+[tool.poetry.scripts]
+# Custom CLI commands
+ingest-data = "scripts.ingest_data:main"
+generate-synthetic = "scripts.generate_synthetic:main"
+build-index = "scripts.build_index:main"
+
+[build-system]
+requires = ["poetry-core"]
+build-backend = "poetry.core.masonry.api"
+
+# ==============================================================================
+# Black Configuration (Code Formatting)
+# ==============================================================================
+[tool.black]
+line-length = 100
+target-version = ['py311']
+include = '\.pyi?$'
+exclude = '''
+/(
+    \.git
+  | \.mypy_cache
+  | \.pytest_cache
+  | \.venv
+  | _build
+  | buck-out
+  | build
+  | dist
+  | alembic
+)/
+'''
+
+# ==============================================================================
+# Ruff Configuration (Linting)
+# ==============================================================================
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+
+[tool.ruff.lint]
+select = [
+    "E",   # pycodestyle errors
+    "W",   # pycodestyle warnings
+    "F",   # pyflakes
+    "I",   # isort
+    "B",   # flake8-bugbear
+    "C4",  # flake8-comprehensions
+    "UP",  # pyupgrade
+]
+ignore = [
+    "E501",  # line too long (handled by black)
+    "B008",  # do not perform function calls in argument defaults
+    "C901",  # too complex
+]
+
+[tool.ruff.lint.per-file-ignores]
+"__init__.py" = ["F401"]  # Allow unused imports in __init__.py
+
+[tool.ruff.lint.isort]
+known-third-party = ["fastapi", "pydantic", "sqlalchemy"]
+
+# ==============================================================================
+# Mypy Configuration (Type Checking)
+# ==============================================================================
+[tool.mypy]
+python_version = "3.11"
+warn_return_any = true
+warn_unused_configs = true
+disallow_untyped_defs = false  # Start lenient, increase strictness later
+disallow_any_unimported = false
+no_implicit_optional = true
+warn_redundant_casts = true
+warn_unused_ignores = true
+warn_no_return = true
+check_untyped_defs = true
+strict_equality = true
+
+# Exclude directories
+exclude = [
+    "alembic/",
+    "tests/",
+    ".venv/",
+]
+
+[[tool.mypy.overrides]]
+module = [
+    "faiss.*",
+    "chromadb.*",
+    "transformers.*",
+    "sentence_transformers.*",
+    "langfuse.*",
+    "google.generativeai.*",
+]
+ignore_missing_imports = true
+
+# ==============================================================================
+# Pytest Configuration
+# ==============================================================================
+[tool.pytest.ini_options]
+minversion = "8.0"
+addopts = [
+    "-ra",
+    "--strict-markers",
+    "--strict-config",
+    "--showlocals",
+    "--tb=short",
+]
+testpaths = ["tests"]
+python_files = ["test_*.py", "*_test.py"]
+python_classes = ["Test*"]
+python_functions = ["test_*"]
+markers = [
+    "slow: marks tests as slow (deselect with '-m \"not slow\"')",
+    "integration: marks tests as integration tests",
+    "e2e: marks tests as end-to-end tests",
+    "unit: marks tests as unit tests",
+]
+asyncio_mode = "auto"
+
+# Coverage settings
+[tool.coverage.run]
+source = ["src"]
+omit = [
+    "*/tests/*",
+    "*/alembic/*",
+    "*/__init__.py",
+]
+
+[tool.coverage.report]
+precision = 2
+show_missing = true
+skip_covered = false
+exclude_lines = [
+    "pragma: no cover",
+    "def __repr__",
+    "if TYPE_CHECKING:",
+    "raise AssertionError",
+    "raise NotImplementedError",
+    "if __name__ == .__main__.:",
+]
+
+[tool.coverage.html]
+directory = "htmlcov"

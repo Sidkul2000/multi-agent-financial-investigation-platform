@@ -1,0 +1,221 @@
+version: '3.8'
+
+services:
+  # ===========================================================================
+  # PostgreSQL - Long-term memory & LangGraph checkpoints
+  # ===========================================================================
+  postgres:
+    image: postgres:15-alpine
+    container_name: financial-investigation-postgres
+    environment:
+      POSTGRES_USER: investigator
+      POSTGRES_PASSWORD: secure_password_change_in_production
+      POSTGRES_DB: investigations
+      POSTGRES_INITDB_ARGS: "--encoding=UTF8 --locale=en_US.UTF-8"
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ../postgres/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U investigator -d investigations"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - investigation-network
+    restart: unless-stopped
+
+  # ===========================================================================
+  # Redis - Short-term memory & caching
+  # ===========================================================================
+  redis:
+    image: redis:7-alpine
+    container_name: financial-investigation-redis
+    command: redis-server --appendonly yes --maxmemory 512mb --maxmemory-policy allkeys-lru
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+    networks:
+      - investigation-network
+    restart: unless-stopped
+
+  # ===========================================================================
+  # n8n - Workflow orchestration
+  # ===========================================================================
+  n8n:
+    image: n8nio/n8n:latest
+    container_name: financial-investigation-n8n
+    environment:
+      - N8N_BASIC_AUTH_ACTIVE=true
+      - N8N_BASIC_AUTH_USER=admin
+      - N8N_BASIC_AUTH_PASSWORD=admin_change_in_production
+      - N8N_HOST=0.0.0.0
+      - N8N_PORT=5678
+      - N8N_PROTOCOL=http
+      - WEBHOOK_URL=http://localhost:5678/
+      - GENERIC_TIMEZONE=UTC
+      - DB_TYPE=postgresdb
+      - DB_POSTGRESDB_HOST=postgres
+      - DB_POSTGRESDB_PORT=5432
+      - DB_POSTGRESDB_DATABASE=n8n
+      - DB_POSTGRESDB_USER=investigator
+      - DB_POSTGRESDB_PASSWORD=secure_password_change_in_production
+    ports:
+      - "5678:5678"
+    volumes:
+      - n8n_data:/home/node/.n8n
+      - ../n8n/workflows:/workflows:ro
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget --spider -q http://localhost:5678/healthz || exit 1"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+    networks:
+      - investigation-network
+    restart: unless-stopped
+
+  # ===========================================================================
+  # Langfuse - LLM observability
+  # ===========================================================================
+  langfuse-server:
+    image: langfuse/langfuse:latest
+    container_name: financial-investigation-langfuse
+    environment:
+      - DATABASE_URL=postgresql://investigator:secure_password_change_in_production@postgres:5432/langfuse
+      - NEXTAUTH_URL=http://localhost:3000
+      - NEXTAUTH_SECRET=mysecret_change_in_production
+      - SALT=mysalt_change_in_production
+      - TELEMETRY_ENABLED=false
+    ports:
+      - "3000:3000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget --spider -q http://localhost:3000/api/public/health || exit 1"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+    networks:
+      - investigation-network
+    restart: unless-stopped
+
+  # ===========================================================================
+  # Jaeger - Distributed tracing (OpenTelemetry)
+  # ===========================================================================
+  jaeger:
+    image: jaegertracing/all-in-one:latest
+    container_name: financial-investigation-jaeger
+    environment:
+      - COLLECTOR_OTLP_ENABLED=true
+      - SPAN_STORAGE_TYPE=badger
+      - BADGER_EPHEMERAL=false
+      - BADGER_DIRECTORY_VALUE=/badger/data
+      - BADGER_DIRECTORY_KEY=/badger/key
+    ports:
+      - "16686:16686"  # Jaeger UI
+      - "4317:4317"    # OTLP gRPC receiver
+      - "4318:4318"    # OTLP HTTP receiver
+      - "14250:14250"  # gRPC collector
+      - "14268:14268"  # HTTP collector
+    volumes:
+      - jaeger_data:/badger
+    healthcheck:
+      test: ["CMD-SHELL", "wget --spider -q http://localhost:14269/ || exit 1"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+    networks:
+      - investigation-network
+    restart: unless-stopped
+
+  # ===========================================================================
+  # Prometheus - Metrics collection
+  # ===========================================================================
+  prometheus:
+    image: prom/prometheus:latest
+    container_name: financial-investigation-prometheus
+    command:
+      - '--config.file=/etc/prometheus/prometheus.yml'
+      - '--storage.tsdb.path=/prometheus'
+      - '--web.console.libraries=/usr/share/prometheus/console_libraries'
+      - '--web.console.templates=/usr/share/prometheus/consoles'
+      - '--web.enable-lifecycle'
+    ports:
+      - "9090:9090"
+    volumes:
+      - ../monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus_data:/prometheus
+    healthcheck:
+      test: ["CMD-SHELL", "wget --spider -q http://localhost:9090/-/healthy || exit 1"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+    networks:
+      - investigation-network
+    restart: unless-stopped
+
+  # ===========================================================================
+  # Grafana - Metrics visualization
+  # ===========================================================================
+  grafana:
+    image: grafana/grafana:latest
+    container_name: financial-investigation-grafana
+    environment:
+      - GF_SECURITY_ADMIN_USER=admin
+      - GF_SECURITY_ADMIN_PASSWORD=admin_change_in_production
+      - GF_USERS_ALLOW_SIGN_UP=false
+      - GF_SERVER_ROOT_URL=http://localhost:3001
+      - GF_INSTALL_PLUGINS=
+    ports:
+      - "3001:3000"
+    volumes:
+      - grafana_data:/var/lib/grafana
+      - ../monitoring/grafana/dashboards:/etc/grafana/provisioning/dashboards:ro
+    depends_on:
+      - prometheus
+    healthcheck:
+      test: ["CMD-SHELL", "wget --spider -q http://localhost:3000/api/health || exit 1"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+    networks:
+      - investigation-network
+    restart: unless-stopped
+
+# =============================================================================
+# Volumes
+# =============================================================================
+volumes:
+  postgres_data:
+    driver: local
+  redis_data:
+    driver: local
+  n8n_data:
+    driver: local
+  jaeger_data:
+    driver: local
+  prometheus_data:
+    driver: local
+  grafana_data:
+    driver: local
+
+# =============================================================================
+# Networks
+# =============================================================================
+networks:
+  investigation-network:
+    driver: bridge
+    name: investigation-network

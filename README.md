@@ -11,7 +11,7 @@
 
 ## Overview
 
-This is **NOT a demo project**. This system is designed to resemble an internal compliance & risk investigation system used by regulated financial institutions, demonstrating enterprise-grade engineering practices:
+This system is designed to resemble an internal compliance & risk investigation system used by regulated financial institutions, demonstrating enterprise-grade engineering practices:
 
 - ✅ **Auditability** - Complete investigation traces for regulatory compliance
 - ✅ **Observability** - Full distributed tracing, LLM logging, and metrics
