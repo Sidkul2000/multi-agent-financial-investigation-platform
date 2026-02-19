@@ -261,16 +261,7 @@ IMPORTANT:
 
         # Parse JSON
         try:
-            json_str = response.strip()
-            if json_str.startswith("```json"):
-                json_str = json_str[7:]
-            if json_str.startswith("```"):
-                json_str = json_str[3:]
-            if json_str.endswith("```"):
-                json_str = json_str[:-3]
-            json_str = json_str.strip()
-
-            result_dict = json.loads(json_str)
+            result_dict = self._parse_json_response(response)
             return PolicyOutput(**result_dict)
         except Exception as e:
             logger.error(f"Failed to parse LLM response: {e}")

@@ -4,8 +4,8 @@ Triage Agent - First agent in investigation pipeline.
 Determines if anomaly exists and assigns investigation priority.
 """
 
-import json
 import logging
+import traceback
 from typing import List
 
 from pydantic import BaseModel, Field
@@ -56,41 +56,75 @@ class TriageAgent(BaseAgent):
             temperature=0.0,  # Deterministic decisions
         )
 
+    def _safe_execute_tool(self, tool_name: str, arguments: dict, default):
+        """Execute a tool, returning `default` on any failure instead of raising."""
+        try:
+            result = self._execute_tool(tool_name, arguments)
+            if result is None:
+                logger.warning(f"[TriageAgent] Tool '{tool_name}' returned None, using default")
+                return default
+            return result
+        except Exception as tool_err:
+            logger.warning(f"[TriageAgent] Tool '{tool_name}' failed: {tool_err}, using default")
+            return default
+
     def execute(self, state: InvestigationState) -> InvestigationState:
         """Execute triage analysis."""
         logger.info(f"[TriageAgent] Starting triage for investigation {state['investigation_id']}")
 
         try:
             # Step 1: Gather account and transaction data
-            account_data = self._execute_tool(
+            logger.info(f"[TriageAgent] Step 1a: fetching account {state['account_id']}")
+            account_data = self._safe_execute_tool(
                 "get_account",
-                {"account_id": state["account_id"]}
+                {"account_id": state["account_id"]},
+                default={},
             )
+            logger.info(f"[TriageAgent] account_data type={type(account_data).__name__} keys={list(account_data.keys()) if isinstance(account_data, dict) else 'N/A'}")
 
-            transactions = self._execute_tool(
+            logger.info(f"[TriageAgent] Step 1b: fetching transactions")
+            transactions = self._safe_execute_tool(
                 "get_account_transactions",
                 {
                     "account_id": state["account_id"],
                     "days": 90,
                     "limit": 100,
-                }
+                },
+                default=[],
             )
+            logger.info(f"[TriageAgent] transactions type={type(transactions).__name__} count={len(transactions) if isinstance(transactions, list) else 'N/A'}")
 
-            statistics = self._execute_tool(
+            logger.info(f"[TriageAgent] Step 1c: fetching statistics")
+            statistics = self._safe_execute_tool(
                 "get_account_statistics",
                 {
                     "account_id": state["account_id"],
                     "days": 90,
-                }
+                },
+                default={},
             )
+            logger.info(f"[TriageAgent] statistics type={type(statistics).__name__} keys={list(statistics.keys()) if isinstance(statistics, dict) else 'N/A'}")
+
+            # Ensure we have clean dict/list types (guard against unexpected return types)
+            if not isinstance(account_data, dict):
+                logger.warning(f"[TriageAgent] account_data is {type(account_data).__name__}, resetting to {{}}")
+                account_data = {}
+            if not isinstance(transactions, list):
+                logger.warning(f"[TriageAgent] transactions is {type(transactions).__name__}, resetting to []")
+                transactions = []
+            if not isinstance(statistics, dict):
+                logger.warning(f"[TriageAgent] statistics is {type(statistics).__name__}, resetting to {{}}")
+                statistics = {}
 
             # Step 2: Analyze with LLM
+            logger.info(f"[TriageAgent] Step 2: calling LLM for anomaly analysis")
             triage_result = self._analyze_anomaly(
                 state=state,
                 account=account_data,
                 transactions=transactions,
                 statistics=statistics,
             )
+            logger.info(f"[TriageAgent] triage_result: anomaly={triage_result.anomaly_detected} level={triage_result.investigation_level}")
 
             # Step 3: Update state
             updates = {
@@ -136,7 +170,7 @@ class TriageAgent(BaseAgent):
             return new_state
 
         except Exception as e:
-            logger.error(f"[TriageAgent] Error: {e}")
+            logger.error(f"[TriageAgent] Error: {e}\n{traceback.format_exc()}")
             return self._make_error_state(state, e, {
                 "status": "failed",
                 "error_message": f"Triage failed: {str(e)}",
@@ -166,7 +200,7 @@ class TriageAgent(BaseAgent):
 Your job is to assess objectively whether an anomaly truly exists — most routine reviews find no anomaly.
 
 ACCOUNT INFORMATION:
-- Account ID: {account.get('id')}
+- Account ID: {account.get('account_id', account.get('id', '?'))}
 - Account Type: {account.get('account_type')}
 - Risk Profile: {account.get('risk_profile')}
 - Balance: ${account.get('balance', 0)}
@@ -217,17 +251,7 @@ REQUIREMENTS:
 
         # Parse JSON response
         try:
-            # Extract JSON from response (handle markdown code blocks)
-            json_str = response.strip()
-            if json_str.startswith("```json"):
-                json_str = json_str[7:]
-            if json_str.startswith("```"):
-                json_str = json_str[3:]
-            if json_str.endswith("```"):
-                json_str = json_str[:-3]
-            json_str = json_str.strip()
-
-            result_dict = json.loads(json_str)
+            result_dict = self._parse_json_response(response)
             return TriageOutput(**result_dict)
         except Exception as e:
             logger.error(f"Failed to parse LLM response: {e}")
@@ -242,8 +266,11 @@ REQUIREMENTS:
         formatted = []
         for tx in transactions[:10]:  # Show max 10
             formatted.append(
-                f"- {tx['id']}: ${tx['amount']} at {tx['merchant']} "
-                f"({tx['merchant_category']}) on {tx['timestamp']} "
+                f"- {tx.get('transaction_id', tx.get('id', '?'))}: "
+                f"${tx.get('amount', 0)} "
+                f"via {tx.get('description', tx.get('merchant', 'unknown'))} "
+                f"(type={tx.get('type', tx.get('merchant_category', 'unknown'))}) "
+                f"on {tx.get('timestamp', '?')} "
                 f"{'[FRAUD]' if tx.get('is_fraud') else ''}"
             )
 

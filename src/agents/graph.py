@@ -292,6 +292,18 @@ def create_investigation_graph(with_checkpointer: bool = False) -> Investigation
     return graph
 
 
+# Module-level singleton — created once on first use, reused for all investigations.
+# Avoids re-initialising 6 LLM clients (~3 s overhead) on every request.
+_graph_singleton: Optional[InvestigationGraph] = None
+
+
+def _get_graph_singleton() -> InvestigationGraph:
+    global _graph_singleton
+    if _graph_singleton is None:
+        _graph_singleton = InvestigationGraph()
+    return _graph_singleton
+
+
 # Convenience function for running investigations
 def run_investigation(
     investigation_id: str,
@@ -323,8 +335,12 @@ def run_investigation(
         trigger_reason=trigger_reason,
     )
 
-    # Create and run graph
-    graph = create_investigation_graph(with_checkpointer=with_checkpointer)
+    # Reuse the module-level singleton (avoids 3-second re-init of 6 LLM clients per request).
+    # Falls back to creating a fresh graph only when checkpointing is requested.
+    if with_checkpointer:
+        graph = create_investigation_graph(with_checkpointer=True)
+    else:
+        graph = _get_graph_singleton()
 
     # Configuration for checkpointing
     config = {"configurable": {"thread_id": investigation_id}} if with_checkpointer else None

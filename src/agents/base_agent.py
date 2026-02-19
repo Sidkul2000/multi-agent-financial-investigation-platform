@@ -313,6 +313,66 @@ class BaseAgent(ABC):
             logger.error(f"[{self.name}] Tool '{tool_name}' failed: {result.error}")
             raise Exception(f"Tool execution failed: {result.error}")
 
+    def _parse_json_response(self, response: str) -> Dict[str, Any]:
+        """
+        Robustly extract and parse the first JSON object from an LLM response.
+
+        Handles:
+        - Markdown code fences (```json ... ```)
+        - Extra text / explanation after the closing brace
+        - Whitespace / preamble before the opening brace
+
+        Args:
+            response: Raw LLM response string
+
+        Returns:
+            Parsed dict
+
+        Raises:
+            ValueError: If no complete JSON object is found
+        """
+        import json as _json
+
+        text = response.strip()
+
+        # Strip markdown code fences
+        if text.startswith("```json"):
+            text = text[7:]
+        elif text.startswith("```"):
+            text = text[3:]
+        if text.endswith("```"):
+            text = text[:-3]
+        text = text.strip()
+
+        # Find the first '{' and count braces to locate the matching '}'
+        start = text.find("{")
+        if start == -1:
+            raise ValueError("No JSON object found in LLM response")
+
+        depth = 0
+        in_string = False
+        escape_next = False
+        for i, ch in enumerate(text[start:], start):
+            if escape_next:
+                escape_next = False
+                continue
+            if ch == "\\" and in_string:
+                escape_next = True
+                continue
+            if ch == '"':
+                in_string = not in_string
+                continue
+            if in_string:
+                continue
+            if ch == "{":
+                depth += 1
+            elif ch == "}":
+                depth -= 1
+                if depth == 0:
+                    return _json.loads(text[start : i + 1])
+
+        raise ValueError("Incomplete JSON object in LLM response")
+
     def _format_tool_schemas(self) -> str:
         """
         Format tool schemas for LLM context.

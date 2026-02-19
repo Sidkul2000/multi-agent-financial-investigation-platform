@@ -171,10 +171,21 @@ class RetryingLLM:
             return None
 
         if is_rate_limit:
-            # Honour the Retry-After hint from the API if present
-            match = re.search(r"retry in (\d+(?:\.\d+)?)\s*s", str(exc), re.IGNORECASE)
+            # Daily token limits (TPD) won't recover within any reasonable retry window.
+            # Groq message contains "tokens per day (TPD)" — stop retrying immediately.
+            if "per day" in error_str:
+                return None
+
+            # Honour the Retry-After hint from the API if present.
+            # Groq format: "Please try again in 8m41.856s" or "retry in 521.856s"
+            match = re.search(
+                r"(?:retry|try again) in (?:(\d+)m\s*)?(\d+(?:\.\d+)?)\s*s",
+                str(exc), re.IGNORECASE,
+            )
             if match:
-                suggested = float(match.group(1)) + 1.0
+                minutes = float(match.group(1) or 0)
+                seconds = float(match.group(2) or 0)
+                suggested = minutes * 60 + seconds + 1.0
                 return min(suggested, _MAX_BACKOFF)
 
         return backoff

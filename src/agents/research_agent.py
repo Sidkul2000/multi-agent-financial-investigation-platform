@@ -6,6 +6,7 @@ Gathers supporting evidence from multiple data sources.
 
 import json
 import logging
+import traceback
 from datetime import datetime
 from typing import Any, Dict, List
 
@@ -202,24 +203,24 @@ class ResearchAgent(BaseAgent):
             return new_state
 
         except Exception as e:
-            logger.error(f"[ResearchAgent] Error: {e}")
+            logger.error(f"[ResearchAgent] Error: {e}\n{traceback.format_exc()}")
             return self._make_error_state(state, e)
 
     def _gather_account_data(self, state: InvestigationState) -> Dict[str, Any]:
         """Gather comprehensive account information."""
-        account = self._execute_tool("get_account", {"account_id": state["account_id"]})
+        account = self._execute_tool("get_account", {"account_id": state["account_id"]}) or {}
 
         # Get transaction history
         transactions = self._execute_tool(
             "get_account_transactions",
             {"account_id": state["account_id"], "days": 90, "limit": 200}
-        )
+        ) or []
 
         # Get statistics
         stats = self._execute_tool(
             "get_account_statistics",
             {"account_id": state["account_id"], "days": 90}
-        )
+        ) or {}
 
         return {
             "account": account,
@@ -236,13 +237,13 @@ class ResearchAgent(BaseAgent):
         recent_txs = self._execute_tool(
             "get_account_transactions",
             {"account_id": state["account_id"], "days": 30, "limit": 100}
-        )
+        ) or []
 
         # Get fraud transactions
         fraud_txs = self._execute_tool(
             "get_fraud_transactions",
             {"account_id": state["account_id"], "days": 90, "limit": 50}
-        )
+        ) or []
 
         # Calculate transaction patterns
         if recent_txs:
@@ -391,16 +392,7 @@ RESPOND IN JSON FORMAT:
 
         # Parse JSON
         try:
-            json_str = response.strip()
-            if json_str.startswith("```json"):
-                json_str = json_str[7:]
-            if json_str.startswith("```"):
-                json_str = json_str[3:]
-            if json_str.endswith("```"):
-                json_str = json_str[:-3]
-            json_str = json_str.strip()
-
-            result_dict = json.loads(json_str)
+            result_dict = self._parse_json_response(response)
             return ResearchOutput(**result_dict)
         except Exception as e:
             logger.error(f"Failed to parse LLM response: {e}")
